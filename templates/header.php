@@ -3,6 +3,7 @@ if (!defined('SITE_NAME')) {
     require_once __DIR__ . '/../config.php';
     require_once __DIR__ . '/../auth.php';
 }
+ensureSchema();
 $user = getCurrentUser();
 $flash = getFlash();
 $page_title = $page_title ?? SITE_NAME;
@@ -13,12 +14,20 @@ $page_title = $page_title ?? SITE_NAME;
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= htmlspecialchars($page_title) ?> — <?= SITE_NAME ?></title>
+    <script>
+    (function () {
+        try {
+            var t = localStorage.getItem('cms_theme') || 'light';
+            document.documentElement.setAttribute('data-theme', t);
+        } catch (e) {}
+    })();
+    </script>
     <link rel="stylesheet" href="<?= BASE_URL ?>/static/css/style.css">
 </head>
 <body>
 <header class="site-header">
     <div class="container header-inner">
-        <a href="<?= BASE_URL ?>/" class="logo"><?= SITE_NAME ?></a>
+        <a href="<?= BASE_URL ?>/" class="logo"><?= siteLogoHtml() ?></a>
         <nav class="nav-menu">
             <ul>
                 <li><a href="<?= BASE_URL ?>/">Home</a></li>
@@ -33,6 +42,13 @@ $page_title = $page_title ?? SITE_NAME;
                 <?php else: ?>
                     <li><a href="<?= BASE_URL ?>/admin/login.php" class="btn-nav">Login</a></li>
                 <?php endif; ?>
+                <li>
+                    <div class="theme-switcher" title="Theme">
+                        <button type="button" data-theme="light" aria-label="Light theme">☀</button>
+                        <button type="button" data-theme="dark" aria-label="Dark theme">☾</button>
+                        <button type="button" data-theme="sepia" aria-label="Sepia theme">📜</button>
+                    </div>
+                </li>
             </ul>
         </nav>
     </div>

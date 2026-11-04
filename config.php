@@ -1,10 +1,10 @@
 <?php
 // config.php - Database, security helpers, caching
 
-$host = 'db';
+$host = '127.0.0.1';
 $dbname = 'php_cms';
-$username = 'php_cms';
-$password = 'php_cms';
+$username = 'root';
+$password = '';
 
 try {
     $pdo = new PDO(
@@ -23,6 +23,9 @@ try {
 }
 
 define('SITE_NAME', 'MyPHP CMS');
+/** Optional image logo. Leave empty for text logo. Relative path or full URL. */
+define('SITE_LOGO', ''); // e.g. '/php-cms/uploads/logo.png' or set via Admin → Settings
+define('SITE_LOGO_HEIGHT', 36);
 
 /** Public self-registration is disabled; admins create accounts in Users. */
 define('ALLOW_PUBLIC_REGISTRATION', false);
@@ -432,8 +435,178 @@ function ensureSchema(): void {
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
             )
         ");
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS settings (
+                setting_key VARCHAR(64) PRIMARY KEY,
+                setting_value TEXT NULL,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            )
+        ");
+
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS votes (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL,
+                entity_type ENUM('post','comment') NOT NULL,
+                entity_id INT NOT NULL,
+                value TINYINT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE KEY uniq_user_entity (user_id, entity_type, entity_id),
+                INDEX idx_entity (entity_type, entity_id),
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            )
+        ");
     } catch (Throwable $e) {
         error_log('ensureSchema: ' . $e->getMessage());
     }
     $done = true;
+}
+
+/**
+ * Get a site setting (DB override, then constant fallback).
+ */
+function getSetting(string $key, ?string $default = null): ?string {
+    global $pdo;
+    static $cache = [];
+    if (array_key_exists($key, $cache)) {
+        return $cache[$key];
+    }
+    try {
+        ensureSchema();
+        $stmt = $pdo->prepare("SELECT setting_value FROM settings WHERE setting_key = :k");
+        $stmt->execute([':k' => $key]);
+        $row = $stmt->fetch();
+        if ($row && $row['setting_value'] !== null && $row['setting_value'] !== '') {
+            $cache[$key] = $row['setting_value'];
+            return $cache[$key];
+        }
+    } catch (Throwable $e) {
+        error_log('getSetting: ' . $e->getMessage());
+    }
+    $cache[$key] = $default;
+    return $default;
+}
+
+function setSetting(string $key, ?string $value): void {
+    global $pdo;
+    ensureSchema();
+    $stmt = $pdo->prepare("
+        INSERT INTO settings (setting_key, setting_value) VALUES (:k, :v)
+        ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)
+    ");
+    $stmt->execute([':k' => $key, ':v' => $value]);
+}
+
+/**
+ * Resolved logo URL (DB setting wins over SITE_LOGO constant).
+ */
+function siteLogoUrl(): string {
+    $fromDb = getSetting('site_logo', '');
+    if ($fromDb !== null && $fromDb !== '') {
+        return $fromDb;
+    }
+    return defined('SITE_LOGO') ? (string)SITE_LOGO : '';
+}
+
+function siteLogoHtml(string $extraClass = ''): string {
+    $url = siteLogoUrl();
+    $name = htmlspecialchars(SITE_NAME, ENT_QUOTES, 'UTF-8');
+    $cls = trim('site-logo ' . $extraClass);
+    if ($url !== '') {
+        $src = htmlspecialchars($url, ENT_QUOTES, 'UTF-8');
+        $h = (int)SITE_LOGO_HEIGHT;
+        return '<span class="' . $cls . '"><img src="' . $src . '" alt="' . $name . '" class="site-logo-img" height="' . $h . '"></span>';
+    }
+    return '<span class="' . $cls . ' site-logo-text">' . $name . '</span>';
+}
+
+/**
+ * Vote score for one entity. Returns ['score' => int, 'mine' => 1|-1|0].
+ */
+function getVoteSummary(string $entityType, int $entityId, ?int $userId = null): array {
+    global $pdo;
+    $stmt = $pdo->prepare("SELECT COALESCE(SUM(value), 0) FROM votes WHERE entity_type = :t AND entity_id = :id");
+    $stmt->execute([':t' => $entityType, ':id' => $entityId]);
+    $score = (int)$stmt->fetchColumn();
+    $mine = 0;
+    if ($userId) {
+        $m = $pdo->prepare("SELECT value FROM votes WHERE entity_type = :t AND entity_id = :id AND user_id = :uid");
+        $m->execute([':t' => $entityType, ':id' => $entityId, ':uid' => $userId]);
+        $mine = (int)($m->fetchColumn() ?: 0);
+    }
+    return ['score' => $score, 'mine' => $mine];
+}
+
+/**
+ * Batch vote summaries for many ids. Returns [id => ['score'=>, 'mine'=>]].
+ */
+function getVoteSummaries(string $entityType, array $ids, ?int $userId = null): array {
+    global $pdo;
+    $out = [];
+    foreach ($ids as $id) {
+        $out[(int)$id] = ['score' => 0, 'mine' => 0];
+    }
+    if (!$ids) {
+        return $out;
+    }
+    $placeholders = implode(',', array_fill(0, count($ids), '?'));
+    $stmt = $pdo->prepare("SELECT entity_id, SUM(value) AS score FROM votes WHERE entity_type = ? AND entity_id IN ($placeholders) GROUP BY entity_id");
+    $stmt->execute(array_merge([$entityType], array_map('intval', $ids)));
+    foreach ($stmt->fetchAll() as $row) {
+        $out[(int)$row['entity_id']]['score'] = (int)$row['score'];
+    }
+    if ($userId) {
+        $stmt = $pdo->prepare("SELECT entity_id, value FROM votes WHERE entity_type = ? AND user_id = ? AND entity_id IN ($placeholders)");
+        $stmt->execute(array_merge([$entityType, $userId], array_map('intval', $ids)));
+        foreach ($stmt->fetchAll() as $row) {
+            $out[(int)$row['entity_id']]['mine'] = (int)$row['value'];
+        }
+    }
+    return $out;
+}
+
+/**
+ * Apply a vote. $value is 1 or -1. Clicking the same value again removes the vote.
+ */
+function castVote(int $userId, string $entityType, int $entityId, int $value): void {
+    global $pdo;
+    if (!in_array($entityType, ['post', 'comment'], true) || !in_array($value, [1, -1], true)) {
+        return;
+    }
+    $stmt = $pdo->prepare("SELECT value FROM votes WHERE user_id = :uid AND entity_type = :t AND entity_id = :id");
+    $stmt->execute([':uid' => $userId, ':t' => $entityType, ':id' => $entityId]);
+    $existing = $stmt->fetchColumn();
+    if ($existing !== false && (int)$existing === $value) {
+        $pdo->prepare("DELETE FROM votes WHERE user_id = :uid AND entity_type = :t AND entity_id = :id")
+            ->execute([':uid' => $userId, ':t' => $entityType, ':id' => $entityId]);
+        return;
+    }
+    $pdo->prepare("
+        INSERT INTO votes (user_id, entity_type, entity_id, value)
+        VALUES (:uid, :t, :id, :v)
+        ON DUPLICATE KEY UPDATE value = VALUES(value)
+    ")->execute([':uid' => $userId, ':t' => $entityType, ':id' => $entityId, ':v' => $value]);
+}
+
+function renderVoteWidget(string $entityType, int $entityId, int $score, int $mine, bool $loggedIn): string {
+    $upActive = $mine === 1 ? ' active' : '';
+    $downActive = $mine === -1 ? ' active' : '';
+    $scoreClass = $score > 0 ? ' positive' : ($score < 0 ? ' negative' : '');
+    $html = '<div class="vote-widget" data-entity="' . htmlspecialchars($entityType) . '" data-id="' . $entityId . '">';
+    if ($loggedIn) {
+        $html .= '<form method="post" class="vote-form">';
+        $html .= csrfField();
+        $html .= '<input type="hidden" name="vote_entity" value="' . htmlspecialchars($entityType) . '">';
+        $html .= '<input type="hidden" name="vote_id" value="' . $entityId . '">';
+        $html .= '<button type="submit" name="vote_value" value="1" class="vote-btn up' . $upActive . '" title="Upvote">▲</button>';
+        $html .= '<span class="vote-score' . $scoreClass . '">' . $score . '</span>';
+        $html .= '<button type="submit" name="vote_value" value="-1" class="vote-btn down' . $downActive . '" title="Downvote">▼</button>';
+        $html .= '</form>';
+    } else {
+        $html .= '<span class="vote-btn disabled" title="Log in to vote">▲</span>';
+        $html .= '<span class="vote-score' . $scoreClass . '">' . $score . '</span>';
+        $html .= '<span class="vote-btn disabled" title="Log in to vote">▼</span>';
+    }
+    $html .= '</div>';
+    return $html;
 }

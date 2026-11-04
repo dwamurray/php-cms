@@ -11,6 +11,7 @@
 <script src="<?= $vendor ?>/trumbowyg/plugins/colors/trumbowyg.colors.min.js"></script>
 <script src="<?= $vendor ?>/trumbowyg/plugins/table/trumbowyg.table.min.js"></script>
 <script src="<?= $vendor ?>/trumbowyg/plugins/preformatted/trumbowyg.preformatted.min.js"></script>
+<script src="<?= $vendor ?>/trumbowyg/plugins/emoji/trumbowyg.emoji.min.js"></script>
 <script>
 (function () {
     var uploadUrl = <?= json_encode(BASE_URL . '/admin/upload.php?_csrf=' . urlencode(csrfToken())) ?>;
@@ -48,6 +49,7 @@
             ['table'],
             // Code sample = <pre> block (preformatted plugin)
             ['preformatted'],
+            ['emoji'],
             ['justifyLeft', 'justifyCenter', 'justifyRight', 'justifyFull'],
             ['unorderedList', 'orderedList'],
             ['horizontalRule'],
@@ -124,5 +126,23 @@
 }
 </style>
 <?php endif; ?>
+
+<script>
+(function () {
+    function apply(theme) {
+        document.documentElement.setAttribute('data-theme', theme);
+        try { localStorage.setItem('cms_theme', theme); } catch (e) {}
+        document.querySelectorAll('.theme-switcher button').forEach(function (b) {
+            b.classList.toggle('active', b.getAttribute('data-theme') === theme);
+        });
+    }
+    var current = document.documentElement.getAttribute('data-theme') || 'light';
+    document.querySelectorAll('.theme-switcher button').forEach(function (btn) {
+        if (btn.getAttribute('data-theme') === current) btn.classList.add('active');
+        btn.addEventListener('click', function () { apply(this.getAttribute('data-theme')); });
+    });
+})();
+</script>
+
 </body>
 </html>

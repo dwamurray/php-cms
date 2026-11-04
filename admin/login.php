@@ -44,11 +44,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Login — <?= SITE_NAME ?></title>
+    <script>
+    (function () {
+        try {
+            var t = localStorage.getItem('cms_theme') || 'light';
+            document.documentElement.setAttribute('data-theme', t);
+        } catch (e) {}
+    })();
+    </script>
     <link rel="stylesheet" href="<?= BASE_URL ?>/static/css/style.css">
 </head>
 <body class="login-page">
 <div class="login-box">
-    <h1><?= SITE_NAME ?></h1>
+    <h1><?= siteLogoHtml() ?></h1>
     <p class="subtitle">Admin panel login</p>
 
     <?php if ($error): ?>

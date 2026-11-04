@@ -15,6 +15,38 @@ $commentErrors = [];
 $currentUser = getCurrentUser();
 
 // Mutations first (never served from cache)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['vote_entity'])) {
+    requireCsrf();
+    if (!$currentUser) {
+        setFlash('warning', 'Please log in to vote.');
+        header('Location: ' . BASE_URL . '/admin/login.php');
+        exit;
+    }
+    $etype = $_POST['vote_entity'] ?? '';
+    $eid = (int)($_POST['vote_id'] ?? 0);
+    $val = (int)($_POST['vote_value'] ?? 0);
+    if (in_array($etype, ['post', 'comment'], true) && $eid > 0 && in_array($val, [1, -1], true)) {
+        // Verify entity exists and belongs to this post
+        $ok = false;
+        if ($etype === 'post') {
+            $chk = $pdo->prepare("SELECT id FROM posts WHERE id = :id AND slug = :slug AND status = 'published'");
+            $chk->execute([':id' => $eid, ':slug' => $slug]);
+            $ok = (bool)$chk->fetch();
+        } else {
+            $chk = $pdo->prepare("SELECT c.id FROM comments c JOIN posts p ON p.id = c.post_id WHERE c.id = :id AND p.slug = :slug AND c.is_approved = 1");
+            $chk->execute([':id' => $eid, ':slug' => $slug]);
+            $ok = (bool)$chk->fetch();
+        }
+        if ($ok) {
+            castVote((int)$currentUser['id'], $etype, $eid, $val);
+            cacheBustContent();
+        }
+    }
+    $hash = $etype === 'comment' ? '#comments' : '#post-votes';
+    header('Location: ' . BASE_URL . '/post_view.php?slug=' . urlencode($slug) . $hash);
+    exit;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_comment'])) {
     requireCsrf();
     if (!$currentUser) {
@@ -133,6 +165,11 @@ if ($cached) {
     }
 }
 
+$uid = $currentUser ? (int)$currentUser['id'] : null;
+$postVote = getVoteSummary('post', (int)$post['id'], $uid);
+$commentIds = array_map(static fn($c) => (int)$c['id'], $comments);
+$commentVotes = getVoteSummaries('comment', $commentIds, $uid);
+
 include __DIR__ . '/templates/header.php';
 ?>
 
@@ -172,6 +209,13 @@ include __DIR__ . '/templates/header.php';
         <?= sanitizeHtml($post['content']) ?>
     </div>
 
+    <div id="post-votes" class="post-votes">
+        <?= renderVoteWidget('post', (int)$post['id'], $postVote['score'], $postVote['mine'], (bool)$currentUser) ?>
+        <span class="vote-label text-muted">
+            <?= $currentUser ? 'Vote on this post' : '<a href="' . BASE_URL . '/admin/login.php">Log in</a> to vote' ?>
+        </span>
+    </div>
+
     <?php if ($tags): ?>
         <div class="tags">
             <?php foreach ($tags as $tag): ?>
@@ -194,13 +238,19 @@ include __DIR__ . '/templates/header.php';
                             <span class="text-muted">· <?= date('M j, Y H:i', strtotime($c['created_at'])) ?></span>
                         </div>
                         <div class="comment-body"><?= nl2br($c['body']) ?></div>
-                        <?php if ($currentUser && (isAdmin() || (int)$c['user_id'] === (int)$currentUser['id'])): ?>
-                            <form method="post" class="comment-actions" onsubmit="return confirm('Delete this comment?');">
-                                <?= csrfField() ?>
-                                <input type="hidden" name="comment_id" value="<?= (int)$c['id'] ?>">
-                                <button type="submit" name="delete_comment" class="btn btn-outline btn-sm">Delete</button>
-                            </form>
-                        <?php endif; ?>
+                        <div class="comment-footer">
+                            <?php
+                            $cv = $commentVotes[(int)$c['id']] ?? ['score' => 0, 'mine' => 0];
+                            echo renderVoteWidget('comment', (int)$c['id'], $cv['score'], $cv['mine'], (bool)$currentUser);
+                            ?>
+                            <?php if ($currentUser && (isAdmin() || (int)$c['user_id'] === (int)$currentUser['id'])): ?>
+                                <form method="post" class="comment-actions" onsubmit="return confirm('Delete this comment?');">
+                                    <?= csrfField() ?>
+                                    <input type="hidden" name="comment_id" value="<?= (int)$c['id'] ?>">
+                                    <button type="submit" name="delete_comment" class="btn btn-outline btn-sm">Delete</button>
+                                </form>
+                            <?php endif; ?>
+                        </div>
                     </li>
                 <?php endforeach; ?>
             </ul>
