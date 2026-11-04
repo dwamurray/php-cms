@@ -1,0 +1,2 @@
+# Library only; never serve it over HTTP
+Require all denied

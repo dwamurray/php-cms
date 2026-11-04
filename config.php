@@ -406,87 +406,61 @@ function isSafeUrl(string $value, bool $image = false): bool {
 }
 
 /**
- * Hardened HTML allowlist sanitizer for editor content.
+ * HTML Purifier instance. Post HTML is cleaned on save and again on display.
+ */
+function htmlPurifier(): HTMLPurifier {
+    static $purifier = null;
+    if ($purifier instanceof HTMLPurifier) {
+        return $purifier;
+    }
+    require_once __DIR__ . '/vendor/htmlpurifier/library/HTMLPurifier.auto.php';
+    $cache = CACHE_DIR . '/htmlpurifier';
+    if (!is_dir($cache)) {
+        mkdir($cache, 0755, true);
+    }
+    $config = HTMLPurifier_Config::createDefault();
+    $config->set('Cache.SerializerPath', $cache);
+    $config->set('HTML.Doctype', 'HTML 4.01 Transitional');
+    $config->set(
+        'HTML.Allowed',
+        'p,br,b,strong,i,em,u,s,del,ul,ol,li,a[href|title|target|rel],'
+        . 'img[src|alt|title|width|height],h1,h2,h3,h4,blockquote,pre,code,'
+        . 'span[style],div,hr,table,thead,tbody,tr,th[colspan|rowspan],td[colspan|rowspan],sub,sup'
+    );
+    $config->set('CSS.AllowedProperties', ['color', 'background-color', 'text-align']);
+    $config->set('Attr.AllowedFrameTargets', ['_blank']);
+    $config->set('HTML.TargetBlank', true);
+    $config->set('HTML.Nofollow', true);
+    $config->set('URI.DisableExternalResources', true);
+    $config->set('URI.AllowedSchemes', ['http' => true, 'https' => true]);
+    $purifier = new HTMLPurifier($config);
+    return $purifier;
+}
+
+/**
+ * Clean editor HTML with HTML Purifier, then keep image src on /uploads only.
  */
 function sanitizeHtml(string $html): string {
-    $allowedTags = ['p', 'br', 'b', 'strong', 'i', 'em', 'u', 's', 'ul', 'ol', 'li',
-        'a', 'img', 'h1', 'h2', 'h3', 'h4', 'blockquote', 'pre', 'code', 'span', 'div',
-        'hr', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'sub', 'sup'];
-    $allowedAttrs = [
-        'a'   => ['href', 'title', 'target', 'rel'],
-        'img' => ['src', 'alt', 'title', 'width', 'height'],
-        'td'  => ['colspan', 'rowspan'],
-        'th'  => ['colspan', 'rowspan'],
-    ];
-
-    $html = preg_replace('#<(script|style|iframe|object|embed|form|input|textarea|select|button|link|meta)[^>]*>.*?</\1>#is', '', $html) ?? $html;
-    $html = preg_replace('#<(script|style|iframe|object|embed|form|input|link|meta)[^>]*/?>#is', '', $html) ?? $html;
+    if (trim($html) === '') {
+        return '';
+    }
+    $clean = htmlPurifier()->purify($html);
 
     $doc = new DOMDocument();
-    $wrapped = '<?xml encoding="utf-8"?><div id="sanitize-root">' . $html . '</div>';
+    $wrapped = '<?xml encoding="utf-8"?><div id="sanitize-root">' . $clean . '</div>';
     libxml_use_internal_errors(true);
     $doc->loadHTML($wrapped, LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD);
     libxml_clear_errors();
-
     $root = $doc->getElementById('sanitize-root');
     if (!$root) {
-        return '';
+        return $clean;
     }
-
-    $walk = function (DOMNode $node) use (&$walk, $allowedTags, $allowedAttrs, $doc): void {
-        if ($node->nodeType === XML_ELEMENT_NODE) {
-            $tag = strtolower($node->nodeName);
-            if ($tag === 'div' && $node->attributes && $node->attributes->getNamedItem('id')?->nodeValue === 'sanitize-root') {
-                // keep wrapper
-            } elseif (!in_array($tag, $allowedTags, true)) {
-                // replace element with its children
-                while ($node->firstChild) {
-                    $node->parentNode->insertBefore($node->firstChild, $node);
-                }
-                $node->parentNode->removeChild($node);
-                return;
-            } else {
-                $allowed = $allowedAttrs[$tag] ?? [];
-                if ($node->hasAttributes()) {
-                    $toRemove = [];
-                    foreach (iterator_to_array($node->attributes) as $attr) {
-                        $name = strtolower($attr->name);
-                        $val = $attr->value;
-                        if (str_starts_with($name, 'on') || !in_array($name, $allowed, true)) {
-                            $toRemove[] = $attr->name;
-                            continue;
-                        }
-                        if (in_array($name, ['href', 'src'], true) && !isSafeUrl($val, $name === 'src')) {
-                            $toRemove[] = $attr->name;
-                            continue;
-                        }
-                    }
-                    foreach ($toRemove as $n) {
-                        $node->removeAttribute($n);
-                    }
-                }
-                if ($tag === 'a') {
-                    $node->setAttribute('rel', 'noopener noreferrer');
-                    $t = $node->getAttribute('target');
-                    if ($t !== '' && $t !== '_blank') {
-                        $node->removeAttribute('target');
-                    }
-                }
-            }
+    foreach ($root->getElementsByTagName('img') as $img) {
+        $src = $img->getAttribute('src');
+        if (!isSafeUrl($src, true)) {
+            $img->removeAttribute('src');
         }
-        // snapshot children because we may mutate
-        $children = [];
-        if ($node->hasChildNodes()) {
-            foreach ($node->childNodes as $child) {
-                $children[] = $child;
-            }
-        }
-        foreach ($children as $child) {
-            $walk($child);
-        }
-    };
-    $walk($root);
-
+    }
     $out = '';
     foreach ($root->childNodes as $child) {
         $out .= $doc->saveHTML($child);
