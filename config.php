@@ -1,0 +1,439 @@
+<?php
+// config.php - Database, security helpers, caching
+
+$host = 'db';
+$dbname = 'php_cms';
+$username = 'php_cms';
+$password = 'php_cms';
+
+try {
+    $pdo = new PDO(
+        "mysql:host=$host;dbname=$dbname;charset=utf8mb4",
+        $username,
+        $password,
+        [
+            PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+            PDO::ATTR_EMULATE_PREPARES   => false,
+        ]
+    );
+} catch (PDOException $e) {
+    error_log("Database connection failed: " . $e->getMessage());
+    die("Database connection failed. Please check your database configuration in config.php.");
+}
+
+define('SITE_NAME', 'MyPHP CMS');
+
+/** Public self-registration is disabled; admins create accounts in Users. */
+define('ALLOW_PUBLIC_REGISTRATION', false);
+
+define('MIN_PASSWORD_LENGTH', 10);
+define('RATE_LIMIT_LOGIN', 8);       // attempts per window
+define('RATE_LIMIT_LOGIN_WINDOW', 900); // 15 minutes
+define('RATE_LIMIT_COMMENT', 10);
+define('RATE_LIMIT_COMMENT_WINDOW', 600); // 10 minutes
+define('CACHE_TTL', 60); // seconds for public page fragments
+
+/**
+ * Application URL prefix (no trailing slash).
+ * Override: define('BASE_URL', '/php-cms'); before this block if needed.
+ */
+if (!defined('BASE_URL')) {
+    $docRoot = isset($_SERVER['DOCUMENT_ROOT'])
+        ? rtrim(str_replace('\\', '/', realpath($_SERVER['DOCUMENT_ROOT']) ?: $_SERVER['DOCUMENT_ROOT']), '/')
+        : '';
+    $appRoot = str_replace('\\', '/', realpath(__DIR__) ?: __DIR__);
+    $base = '';
+    if ($docRoot !== '' && str_starts_with($appRoot, $docRoot)) {
+        $base = substr($appRoot, strlen($docRoot));
+    }
+    if ($base === '' && isset($_SERVER['SCRIPT_NAME'])) {
+        $script = str_replace('\\', '/', $_SERVER['SCRIPT_NAME']);
+        if (preg_match('#^(.*?)/admin(?:/|$)#', $script, $m)) {
+            $base = $m[1];
+        } elseif (preg_match('#^(.*)/[^/]+\.php$#', $script, $m)) {
+            $base = $m[1];
+        }
+    }
+    define('BASE_URL', rtrim($base, '/') ?: '');
+}
+
+$isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+    || (isset($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443)
+    || (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https');
+
+if (session_status() === PHP_SESSION_NONE) {
+    $cookiePath = (BASE_URL === '') ? '/' : BASE_URL . '/';
+    session_set_cookie_params([
+        'lifetime' => 0,
+        'path'     => $cookiePath,
+        'secure'   => $isHttps,
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
+    session_start();
+}
+
+// Security headers (skip for JSON upload endpoint that sets its own Content-Type early)
+if (!defined('SKIP_SECURITY_HEADERS')) {
+    header('X-Content-Type-Options: nosniff');
+    header('X-Frame-Options: SAMEORIGIN');
+    header('Referrer-Policy: strict-origin-when-cross-origin');
+    header("Content-Security-Policy: default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'");
+    if ($isHttps) {
+        header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
+    }
+}
+
+$uploadDir = __DIR__ . '/uploads';
+if (!is_dir($uploadDir)) {
+    mkdir($uploadDir, 0755, true);
+}
+define('UPLOAD_DIR', $uploadDir);
+define('UPLOAD_URL', BASE_URL . '/uploads');
+define('MAX_UPLOAD_SIZE', 5 * 1024 * 1024);
+define('ALLOWED_IMAGE_TYPES', ['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
+define('ALLOWED_IMAGE_EXTS', ['jpg', 'jpeg', 'png', 'gif', 'webp']);
+
+$cacheDir = __DIR__ . '/cache';
+if (!is_dir($cacheDir)) {
+    mkdir($cacheDir, 0755, true);
+}
+define('CACHE_DIR', $cacheDir);
+
+// ---------------------------------------------------------------------------
+// CSRF
+// ---------------------------------------------------------------------------
+
+function csrfToken(): string {
+    if (empty($_SESSION['_csrf'])) {
+        $_SESSION['_csrf'] = bin2hex(random_bytes(32));
+    }
+    return $_SESSION['_csrf'];
+}
+
+function csrfField(): string {
+    return '<input type="hidden" name="_csrf" value="' . htmlspecialchars(csrfToken(), ENT_QUOTES, 'UTF-8') . '">';
+}
+
+function verifyCsrf(?string $token = null): bool {
+    $token = $token ?? ($_POST['_csrf'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
+    $session = $_SESSION['_csrf'] ?? '';
+    return is_string($token) && $session !== '' && hash_equals($session, $token);
+}
+
+function requireCsrf(): void {
+    if (!verifyCsrf()) {
+        http_response_code(403);
+        die('Invalid security token. Please go back and try again.');
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Rate limiting (file-based)
+// ---------------------------------------------------------------------------
+
+function clientIp(): string {
+    return $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+}
+
+function rateLimitKey(string $action): string {
+    return $action . ':' . clientIp();
+}
+
+function rateLimitCheck(string $action, int $max, int $windowSeconds): bool {
+    $dir = CACHE_DIR . '/ratelimit';
+    if (!is_dir($dir)) {
+        mkdir($dir, 0755, true);
+    }
+    $file = $dir . '/' . hash('sha256', rateLimitKey($action)) . '.json';
+    $now = time();
+    $hits = [];
+    if (is_file($file)) {
+        $data = json_decode((string)file_get_contents($file), true);
+        if (is_array($data)) {
+            $hits = array_values(array_filter($data, static fn($t) => is_int($t) && $t > $now - $windowSeconds));
+        }
+    }
+    if (count($hits) >= $max) {
+        return false;
+    }
+    $hits[] = $now;
+    file_put_contents($file, json_encode($hits), LOCK_EX);
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// Simple file cache (public pages)
+// ---------------------------------------------------------------------------
+
+function cacheGet(string $key): mixed {
+    $file = CACHE_DIR . '/' . hash('sha256', $key) . '.cache';
+    if (!is_file($file)) {
+        return null;
+    }
+    $raw = file_get_contents($file);
+    if ($raw === false) {
+        return null;
+    }
+    $payload = @unserialize($raw);
+    if (!is_array($payload) || !isset($payload['exp'], $payload['data'])) {
+        return null;
+    }
+    if ($payload['exp'] < time()) {
+        @unlink($file);
+        return null;
+    }
+    return $payload['data'];
+}
+
+function cacheSet(string $key, mixed $data, int $ttl = CACHE_TTL): void {
+    if (!is_dir(CACHE_DIR)) {
+        mkdir(CACHE_DIR, 0755, true);
+    }
+    $file = CACHE_DIR . '/' . hash('sha256', $key) . '.cache';
+    file_put_contents($file, serialize(['exp' => time() + $ttl, 'data' => $data]), LOCK_EX);
+}
+
+function cacheDelete(string $key): void {
+    $file = CACHE_DIR . '/' . hash('sha256', $key) . '.cache';
+    if (is_file($file)) {
+        @unlink($file);
+    }
+}
+
+/** Bust public content caches after post/category changes. */
+function cacheBustContent(): void {
+    if (!is_dir(CACHE_DIR)) {
+        return;
+    }
+    foreach (glob(CACHE_DIR . '/*.cache') ?: [] as $file) {
+        @unlink($file);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Utilities
+// ---------------------------------------------------------------------------
+
+function slugify(string $text): string {
+    $text = preg_replace('~[^\pL\d]+~u', '-', $text);
+    $text = @iconv('utf-8', 'us-ascii//TRANSLIT', $text) ?: $text;
+    $text = preg_replace('~[^-\w]+~', '', $text);
+    $text = trim($text, '-');
+    $text = preg_replace('~-+~', '-', $text);
+    $text = strtolower($text);
+    return $text ?: 'n-a';
+}
+
+function setFlash(string $type, string $message): void {
+    $_SESSION['flash'] = ['type' => $type, 'message' => $message];
+}
+
+function getFlash(): ?array {
+    if (!empty($_SESSION['flash'])) {
+        $flash = $_SESSION['flash'];
+        unset($_SESSION['flash']);
+        return $flash;
+    }
+    return null;
+}
+
+function handleImageUpload(array $file, ?string &$error = null): ?string {
+    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+        return null;
+    }
+    if (($file['error'] ?? UPLOAD_ERR_OK) !== UPLOAD_ERR_OK) {
+        $error = 'Upload failed (error code ' . ($file['error'] ?? '?') . ').';
+        return null;
+    }
+    if (($file['size'] ?? 0) > MAX_UPLOAD_SIZE) {
+        $error = 'Image must be under ' . (MAX_UPLOAD_SIZE / 1024 / 1024) . 'MB.';
+        return null;
+    }
+
+    $finfo = new finfo(FILEINFO_MIME_TYPE);
+    $mime = $finfo->file($file['tmp_name']);
+    if (!in_array($mime, ALLOWED_IMAGE_TYPES, true)) {
+        $error = 'Only JPEG, PNG, GIF, and WebP images are allowed.';
+        return null;
+    }
+
+    $extMap = [
+        'image/jpeg' => 'jpg',
+        'image/png'  => 'png',
+        'image/gif'  => 'gif',
+        'image/webp' => 'webp',
+    ];
+    $ext = $extMap[$mime] ?? 'jpg';
+    $name = bin2hex(random_bytes(12)) . '.' . $ext;
+    $dest = UPLOAD_DIR . '/' . $name;
+
+    if (!move_uploaded_file($file['tmp_name'], $dest)) {
+        $error = 'Could not save uploaded file.';
+        return null;
+    }
+
+    return UPLOAD_URL . '/' . $name;
+}
+
+/**
+ * Hardened HTML allowlist sanitizer for editor content.
+ */
+function sanitizeHtml(string $html): string {
+    $allowedTags = ['p', 'br', 'b', 'strong', 'i', 'em', 'u', 's', 'ul', 'ol', 'li',
+        'a', 'img', 'h1', 'h2', 'h3', 'h4', 'blockquote', 'pre', 'code', 'span', 'div',
+        'hr', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'sub', 'sup'];
+    $allowedAttrs = [
+        'a'   => ['href', 'title', 'target', 'rel'],
+        'img' => ['src', 'alt', 'title', 'width', 'height'],
+        'td'  => ['colspan', 'rowspan'],
+        'th'  => ['colspan', 'rowspan'],
+    ];
+
+    $html = preg_replace('#<(script|style|iframe|object|embed|form|input|textarea|select|button|link|meta)[^>]*>.*?</\1>#is', '', $html) ?? $html;
+    $html = preg_replace('#<(script|style|iframe|object|embed|form|input|link|meta)[^>]*/?>#is', '', $html) ?? $html;
+
+    $doc = new DOMDocument();
+    $wrapped = '<?xml encoding="utf-8"?><div id="sanitize-root">' . $html . '</div>';
+    libxml_use_internal_errors(true);
+    $doc->loadHTML($wrapped, LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD);
+    libxml_clear_errors();
+
+    $root = $doc->getElementById('sanitize-root');
+    if (!$root) {
+        return '';
+    }
+
+    $walk = function (DOMNode $node) use (&$walk, $allowedTags, $allowedAttrs, $doc): void {
+        if ($node->nodeType === XML_ELEMENT_NODE) {
+            $tag = strtolower($node->nodeName);
+            if ($tag === 'div' && $node->attributes && $node->attributes->getNamedItem('id')?->nodeValue === 'sanitize-root') {
+                // keep wrapper
+            } elseif (!in_array($tag, $allowedTags, true)) {
+                // replace element with its children
+                while ($node->firstChild) {
+                    $node->parentNode->insertBefore($node->firstChild, $node);
+                }
+                $node->parentNode->removeChild($node);
+                return;
+            } else {
+                $allowed = $allowedAttrs[$tag] ?? [];
+                if ($node->hasAttributes()) {
+                    $toRemove = [];
+                    foreach (iterator_to_array($node->attributes) as $attr) {
+                        $name = strtolower($attr->name);
+                        $val = $attr->value;
+                        if (str_starts_with($name, 'on') || !in_array($name, $allowed, true)) {
+                            $toRemove[] = $attr->name;
+                            continue;
+                        }
+                        if (in_array($name, ['href', 'src'], true)) {
+                            $v = trim($val);
+                            if (preg_match('#^\s*(javascript|vbscript|data)\s*:#i', $v)) {
+                                $toRemove[] = $attr->name;
+                                continue;
+                            }
+                            if ($name === 'href' && preg_match('#^\s*data\s*:#i', $v)) {
+                                $toRemove[] = $attr->name;
+                            }
+                        }
+                    }
+                    foreach ($toRemove as $n) {
+                        $node->removeAttribute($n);
+                    }
+                }
+                if ($tag === 'a') {
+                    $node->setAttribute('rel', 'noopener noreferrer');
+                    $t = $node->getAttribute('target');
+                    if ($t !== '' && $t !== '_blank') {
+                        $node->removeAttribute('target');
+                    }
+                }
+            }
+        }
+        // snapshot children because we may mutate
+        $children = [];
+        if ($node->hasChildNodes()) {
+            foreach ($node->childNodes as $child) {
+                $children[] = $child;
+            }
+        }
+        foreach ($children as $child) {
+            $walk($child);
+        }
+    };
+    $walk($root);
+
+    $out = '';
+    foreach ($root->childNodes as $child) {
+        $out .= $doc->saveHTML($child);
+    }
+    return $out;
+}
+
+function logActivity(string $action, ?string $entityType = null, ?int $entityId = null, ?string $detail = null, ?int $userId = null): void {
+    global $pdo;
+    try {
+        if ($userId === null && !empty($_SESSION['user_id'])) {
+            $userId = (int)$_SESSION['user_id'];
+        }
+        $stmt = $pdo->prepare("
+            INSERT INTO activity_log (user_id, action, entity_type, entity_id, detail)
+            VALUES (:uid, :action, :etype, :eid, :detail)
+        ");
+        $stmt->execute([
+            ':uid'    => $userId,
+            ':action' => $action,
+            ':etype'  => $entityType,
+            ':eid'    => $entityId,
+            ':detail' => $detail !== null ? mb_substr($detail, 0, 500) : null,
+        ]);
+    } catch (Throwable $e) {
+        error_log('logActivity failed: ' . $e->getMessage());
+    }
+}
+
+function ensureSchema(): void {
+    global $pdo;
+    static $done = false;
+    if ($done) {
+        return;
+    }
+    try {
+        $cols = $pdo->query("SHOW COLUMNS FROM posts LIKE 'featured_image'")->fetch();
+        if (!$cols) {
+            $pdo->exec("ALTER TABLE posts ADD COLUMN featured_image VARCHAR(500) NULL AFTER featured");
+        }
+
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS comments (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                post_id INT NOT NULL,
+                user_id INT NOT NULL,
+                body TEXT NOT NULL,
+                is_approved BOOLEAN DEFAULT TRUE,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            )
+        ");
+
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS activity_log (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NULL,
+                action VARCHAR(80) NOT NULL,
+                entity_type VARCHAR(40) NULL,
+                entity_id INT NULL,
+                detail VARCHAR(500) NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+            )
+        ");
+    } catch (Throwable $e) {
+        error_log('ensureSchema: ' . $e->getMessage());
+    }
+    $done = true;
+}

@@ -1,0 +1,11 @@
+RewriteEngine On
+
+# Subdirectory install (e.g. http://localhost:8080/php-cms)
+# If you move the app to the domain root, change this to: RewriteBase /
+RewriteBase /php-cms/
+
+# Pretty post URLs: /php-cms/post/my-slug -> post_view.php?slug=my-slug
+RewriteRule ^post/([a-zA-Z0-9_-]+)/?$ post_view.php?slug=$1 [L,QSA]
+
+# Tag URLs: /php-cms/tag/my-tag -> tag_view.php?slug=my-tag
+RewriteRule ^tag/([a-zA-Z0-9_-]+)/?$ tag_view.php?slug=$1 [L,QSA]
