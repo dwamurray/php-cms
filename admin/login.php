@@ -19,7 +19,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($username === '' || $password === '') {
             $error = 'Please enter username and password.';
+        } elseif (!accountLockoutCheck($username)) {
+            $error = 'This account is temporarily locked. Try again in a few minutes.';
         } elseif (login($username, $password)) {
+            accountLockoutClear($username);
             ensureSchema();
             logActivity('user.login', 'user', (int)$_SESSION['user_id'], 'Logged in');
             $redirect = $_SESSION['login_redirect'] ?? '/admin/dashboard.php';
@@ -33,6 +36,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             header('Location: ' . BASE_URL . $redirect);
             exit;
         } else {
+            if ($username !== '') {
+                accountLockoutFail($username);
+            }
             $error = 'Invalid username or password.';
         }
     }

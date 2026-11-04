@@ -54,7 +54,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_comment'])) {
         header('Location: ' . BASE_URL . '/admin/login.php');
         exit;
     }
-    if (!rateLimitCheck('comment', RATE_LIMIT_COMMENT, RATE_LIMIT_COMMENT_WINDOW)) {
+    if (!rateLimitCheck('comment', RATE_LIMIT_COMMENT, RATE_LIMIT_COMMENT_WINDOW)
+        || !rateLimitHit('comment-user:' . (int)$currentUser['id'], RATE_LIMIT_COMMENT, RATE_LIMIT_COMMENT_WINDOW)) {
         $commentErrors[] = 'Too many comments. Please wait a few minutes.';
     } else {
         $body = trim($_POST['body'] ?? '');
@@ -71,16 +72,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_comment'])) {
                 die('Post not found');
             }
             $bodyClean = htmlspecialchars($body, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-            $ins = $pdo->prepare("INSERT INTO comments (post_id, user_id, body) VALUES (:pid, :uid, :body)");
+            $approved = (!COMMENTS_REQUIRE_APPROVAL || isAdmin()) ? 1 : 0;
+            $ins = $pdo->prepare("INSERT INTO comments (post_id, user_id, body, is_approved) VALUES (:pid, :uid, :body, :ok)");
             $ins->execute([
                 ':pid'  => $postRow['id'],
                 ':uid'  => $currentUser['id'],
                 ':body' => $bodyClean,
+                ':ok'   => $approved,
             ]);
             $commentId = (int)$pdo->lastInsertId();
             logActivity('comment.created', 'comment', $commentId, 'Commented on "' . $postRow['title'] . '"');
             cacheBustContent();
-            setFlash('success', 'Comment posted.');
+            setFlash('success', $approved ? 'Comment posted.' : 'Comment submitted and waiting for approval.');
             header('Location: ' . BASE_URL . '/post_view.php?slug=' . urlencode($slug) . '#comments');
             exit;
         }

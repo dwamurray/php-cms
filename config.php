@@ -35,6 +35,9 @@ define('RATE_LIMIT_LOGIN', 8);       // attempts per window
 define('RATE_LIMIT_LOGIN_WINDOW', 900); // 15 minutes
 define('RATE_LIMIT_COMMENT', 10);
 define('RATE_LIMIT_COMMENT_WINDOW', 600); // 10 minutes
+define('ACCOUNT_LOCKOUT_MAX', 5);          // failed logins per username
+define('ACCOUNT_LOCKOUT_WINDOW', 900);     // 15 minutes
+define('COMMENTS_REQUIRE_APPROVAL', true);
 define('CACHE_TTL', 60); // seconds for public page fragments
 
 /**
@@ -145,25 +148,66 @@ function rateLimitKey(string $action): string {
 }
 
 function rateLimitCheck(string $action, int $max, int $windowSeconds): bool {
+    return rateLimitHit(rateLimitKey($action), $max, $windowSeconds);
+}
+
+/** Per-username lockout. Returns true when the account may attempt login. */
+function accountLockoutCheck(string $username): bool {
+    $username = strtolower(trim($username));
+    if ($username === '') {
+        return true;
+    }
+    return rateLimitPeek('acct:' . $username, ACCOUNT_LOCKOUT_MAX, ACCOUNT_LOCKOUT_WINDOW);
+}
+
+function accountLockoutFail(string $username): void {
+    $username = strtolower(trim($username));
+    if ($username === '') {
+        return;
+    }
+    rateLimitHit('acct:' . $username, ACCOUNT_LOCKOUT_MAX + 100, ACCOUNT_LOCKOUT_WINDOW);
+}
+
+function accountLockoutClear(string $username): void {
+    $username = strtolower(trim($username));
+    $file = CACHE_DIR . '/ratelimit/' . hash('sha256', 'acct:' . $username) . '.json';
+    if (is_file($file)) {
+        @unlink($file);
+    }
+}
+
+function rateLimitPeek(string $key, int $max, int $windowSeconds): bool {
+    $hits = rateLimitRead($key, $windowSeconds);
+    return count($hits) < $max;
+}
+
+function rateLimitHit(string $key, int $max, int $windowSeconds): bool {
     $dir = CACHE_DIR . '/ratelimit';
     if (!is_dir($dir)) {
         mkdir($dir, 0755, true);
     }
-    $file = $dir . '/' . hash('sha256', rateLimitKey($action)) . '.json';
     $now = time();
-    $hits = [];
-    if (is_file($file)) {
-        $data = json_decode((string)file_get_contents($file), true);
-        if (is_array($data)) {
-            $hits = array_values(array_filter($data, static fn($t) => is_int($t) && $t > $now - $windowSeconds));
-        }
-    }
+    $hits = rateLimitRead($key, $windowSeconds);
     if (count($hits) >= $max) {
         return false;
     }
     $hits[] = $now;
+    $file = $dir . '/' . hash('sha256', $key) . '.json';
     file_put_contents($file, json_encode($hits), LOCK_EX);
     return true;
+}
+
+function rateLimitRead(string $key, int $windowSeconds): array {
+    $file = CACHE_DIR . '/ratelimit/' . hash('sha256', $key) . '.json';
+    $now = time();
+    if (!is_file($file)) {
+        return [];
+    }
+    $data = json_decode((string)file_get_contents($file), true);
+    if (!is_array($data)) {
+        return [];
+    }
+    return array_values(array_filter($data, static fn($t) => is_int($t) && $t > $now - $windowSeconds));
 }
 
 // ---------------------------------------------------------------------------
@@ -272,12 +316,93 @@ function handleImageUpload(array $file, ?string &$error = null): ?string {
     $name = bin2hex(random_bytes(12)) . '.' . $ext;
     $dest = UPLOAD_DIR . '/' . $name;
 
-    if (!move_uploaded_file($file['tmp_name'], $dest)) {
-        $error = 'Could not save uploaded file.';
+    if (!reencodeImage($file['tmp_name'], $dest, $mime)) {
+        $error = 'Could not process the image. Upload a real JPEG, PNG, GIF, or WebP (php-gd is required).';
         return null;
     }
 
     return UPLOAD_URL . '/' . $name;
+}
+
+/**
+ * Decode and re-save so polyglot payloads and metadata are dropped.
+ */
+function reencodeImage(string $tmp, string $dest, string $mime): bool {
+    if (!extension_loaded('gd')) {
+        return false;
+    }
+    $img = match ($mime) {
+        'image/jpeg' => @imagecreatefromjpeg($tmp),
+        'image/png'  => @imagecreatefrompng($tmp),
+        'image/gif'  => @imagecreatefromgif($tmp),
+        'image/webp' => function_exists('imagecreatefromwebp') ? @imagecreatefromwebp($tmp) : false,
+        default      => false,
+    };
+    if (!$img) {
+        return false;
+    }
+    $w = imagesx($img);
+    $h = imagesy($img);
+    if ($w < 1 || $h < 1 || $w > 8000 || $h > 8000) {
+        imagedestroy($img);
+        return false;
+    }
+    $canvas = imagecreatetruecolor($w, $h);
+    if ($mime === 'image/png' || $mime === 'image/gif' || $mime === 'image/webp') {
+        imagealphablending($canvas, false);
+        imagesavealpha($canvas, true);
+        $clear = imagecolorallocatealpha($canvas, 0, 0, 0, 127);
+        imagefilledrectangle($canvas, 0, 0, $w, $h, $clear);
+        imagealphablending($canvas, true);
+    }
+    imagecopy($canvas, $img, 0, 0, 0, 0, $w, $h);
+    imagedestroy($img);
+
+    $ok = match ($mime) {
+        'image/jpeg' => imagejpeg($canvas, $dest, 85),
+        'image/png'  => imagepng($canvas, $dest, 6),
+        'image/gif'  => imagegif($canvas, $dest),
+        'image/webp' => function_exists('imagewebp') ? imagewebp($canvas, $dest, 85) : false,
+        default      => false,
+    };
+    imagedestroy($canvas);
+    if (!$ok || !is_file($dest) || filesize($dest) < 1) {
+        @unlink($dest);
+        return false;
+    }
+    return true;
+}
+
+/**
+ * Allow http(s) and same-site relative URLs. Block javascript:, data:, and odd schemes.
+ * Image src must stay on this site (uploads), not an arbitrary remote URL.
+ */
+function isSafeUrl(string $value, bool $image = false): bool {
+    $v = html_entity_decode(trim($value), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    $v = preg_replace('/[\x00-\x20]+/u', '', $v) ?? '';
+    if ($v === '' || str_contains($v, '\\')) {
+        return false;
+    }
+    if (preg_match('#^[a-z][a-z0-9+.-]*:#i', $v)) {
+        if (!preg_match('#^https?://#i', $v)) {
+            return false;
+        }
+        if ($image) {
+            return false;
+        }
+        return true;
+    }
+    if (str_starts_with($v, '//')) {
+        return false;
+    }
+    if ($image) {
+        $path = $v;
+        if (defined('BASE_URL') && BASE_URL !== '' && str_starts_with($path, BASE_URL . '/')) {
+            $path = substr($path, strlen(BASE_URL));
+        }
+        return (bool)preg_match('#^/uploads/[A-Za-z0-9._-]+$#', $path);
+    }
+    return $v[0] === '/' || $v[0] === '#' || $v[0] === '?' || !str_contains($v, ':');
 }
 
 /**
@@ -331,15 +456,9 @@ function sanitizeHtml(string $html): string {
                             $toRemove[] = $attr->name;
                             continue;
                         }
-                        if (in_array($name, ['href', 'src'], true)) {
-                            $v = trim($val);
-                            if (preg_match('#^\s*(javascript|vbscript|data)\s*:#i', $v)) {
-                                $toRemove[] = $attr->name;
-                                continue;
-                            }
-                            if ($name === 'href' && preg_match('#^\s*data\s*:#i', $v)) {
-                                $toRemove[] = $attr->name;
-                            }
+                        if (in_array($name, ['href', 'src'], true) && !isSafeUrl($val, $name === 'src')) {
+                            $toRemove[] = $attr->name;
+                            continue;
                         }
                     }
                     foreach ($toRemove as $n) {

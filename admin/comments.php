@@ -32,6 +32,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_id'])) {
     exit;
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['approve_id'])) {
+    requireCsrf();
+    $cid = (int)$_POST['approve_id'];
+    if ($cid > 0) {
+        $row = $pdo->prepare("SELECT c.*, p.title AS post_title, p.author_id FROM comments c JOIN posts p ON c.post_id = p.id WHERE c.id = :id");
+        $row->execute([':id' => $cid]);
+        $comment = $row->fetch();
+        if ($comment && (isAdmin() || (int)$comment['author_id'] === (int)$_SESSION['user_id'])) {
+            $pdo->prepare("UPDATE comments SET is_approved = 1 WHERE id = :id")->execute([':id' => $cid]);
+            logActivity('comment.approved', 'comment', $cid, 'Approved comment on "' . ($comment['post_title'] ?? '') . '"');
+            cacheBustContent();
+            setFlash('success', 'Comment approved.');
+        } else {
+            setFlash('danger', 'You cannot moderate this comment.');
+        }
+    }
+    header('Location: ' . BASE_URL . '/admin/comments.php');
+    exit;
+}
+
 $q = trim($_GET['q'] ?? '');
 $params = [];
 $where = '1=1';
@@ -85,6 +105,7 @@ include __DIR__ . '/../templates/admin_header.php';
                     <th>Post</th>
                     <th>Comment</th>
                     <th>When</th>
+                    <th>Status</th>
                     <th></th>
                 </tr>
             </thead>
@@ -99,8 +120,16 @@ include __DIR__ . '/../templates/admin_header.php';
                         </td>
                         <td style="max-width:360px"><?= htmlspecialchars(mb_substr(html_entity_decode($c['body']), 0, 160)) ?><?= mb_strlen($c['body']) > 160 ? '…' : '' ?></td>
                         <td style="white-space:nowrap"><?= date('M j, Y H:i', strtotime($c['created_at'])) ?></td>
+                        <td><?= !empty($c['is_approved']) ? 'Published' : 'Pending' ?></td>
                         <td class="actions">
-                            <form method="post" onsubmit="return confirm('Delete this comment?');">
+                            <?php if (empty($c['is_approved'])): ?>
+                                <form method="post" style="display:inline">
+                                    <?= csrfField() ?>
+                                    <input type="hidden" name="approve_id" value="<?= (int)$c['id'] ?>">
+                                    <button type="submit" class="btn btn-success btn-sm">Approve</button>
+                                </form>
+                            <?php endif; ?>
+                            <form method="post" style="display:inline" onsubmit="return confirm('Delete this comment?');">
         <?= csrfField() ?>
                                 <input type="hidden" name="delete_id" value="<?= (int)$c['id'] ?>">
                                 <button type="submit" class="btn btn-danger btn-sm">Delete</button>
