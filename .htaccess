@@ -1,5 +1,10 @@
 RewriteEngine On
 
+# Never serve secrets, dumps, or editor backups
+<FilesMatch "^(config\.local\.php|config\.php\.bkp|.*\.(sql|db|bak|bkp|old|log))$">
+    Require all denied
+</FilesMatch>
+
 # Subdirectory install (e.g. http://localhost:8080/php-cms)
 # If you move the app to the domain root, change this to: RewriteBase /
 RewriteBase /php-cms/

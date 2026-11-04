@@ -1,0 +1,11 @@
+<?php
+/**
+ * Copy this file to config.local.php and fill in real values.
+ * config.local.php is gitignored and must not be committed.
+ */
+return [
+    'host'     => '127.0.0.1',
+    'dbname'   => 'php_cms',
+    'username' => 'cms_user',
+    'password' => 'change-me',
+];

@@ -1,2 +1,27 @@
+# Secrets
+config.local.php
+
+# Local databases and dumps
 *.sql
 *.db
+
+# Editor / OS backups
+*.bak
+*.bkp
+*.old
+*.orig
+*~
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
+
+# Runtime
+*.log
+cache/*
+!cache/.htaccess
+uploads/*
+!uploads/.htaccess
+!uploads/.gitkeep

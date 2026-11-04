@@ -37,14 +37,13 @@ mysql -u root -p < index.sql
 
 Or import `index.sql` via phpMyAdmin.
 
-2. Edit `config.php` if your DB credentials differ:
+2. Copy the local config and set your database credentials:
 
-```php
-$host = '127.0.0.1';
-$dbname = 'php_cms';
-$username = 'root';
-$password = '';
+```bash
+cp config.local.php.example config.local.php
 ```
+
+`config.local.php` is not committed. `config.php` loads it at startup.
 
 3. Ensure `uploads/` is writable by the web server:
 
@@ -91,7 +90,8 @@ php-cms/
 ├── static/css/style.css
 ├── uploads/             ← uploaded images
 ├── auth.php
-├── config.php
+├── config.php           ← app settings (safe to commit)
+├── config.local.php.example
 ├── index.php
 ├── post_view.php
 ├── tag_view.php

@@ -1,16 +1,23 @@
 <?php
 // config.php - Database, security helpers, caching
+// Credentials live in config.local.php (see config.local.php.example).
 
-$host = '127.0.0.1';
-$dbname = 'php_cms';
-$username = 'root';
-$password = '';
+$localConfig = __DIR__ . '/config.local.php';
+if (!is_file($localConfig)) {
+    die('Missing config.local.php. Copy config.local.php.example to config.local.php and set your database credentials.');
+}
+$local = require $localConfig;
+foreach (['host', 'dbname', 'username', 'password'] as $key) {
+    if (!is_array($local) || !array_key_exists($key, $local)) {
+        die('config.local.php must return host, dbname, username, and password.');
+    }
+}
 
 try {
     $pdo = new PDO(
-        "mysql:host=$host;dbname=$dbname;charset=utf8mb4",
-        $username,
-        $password,
+        'mysql:host=' . $local['host'] . ';dbname=' . $local['dbname'] . ';charset=utf8mb4',
+        (string)$local['username'],
+        (string)$local['password'],
         [
             PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
@@ -18,8 +25,8 @@ try {
         ]
     );
 } catch (PDOException $e) {
-    error_log("Database connection failed: " . $e->getMessage());
-    die("Database connection failed. Please check your database configuration in config.php.");
+    error_log('Database connection failed: ' . $e->getMessage());
+    die('Database connection failed. Check config.local.php.');
 }
 
 define('SITE_NAME', 'MyPHP CMS');
