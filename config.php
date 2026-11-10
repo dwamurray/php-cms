@@ -381,8 +381,8 @@ function reencodeImage(string $tmp, string $dest, string $mime): bool {
 }
 
 /**
- * Allow http(s) and same-site relative URLs. Block javascript:, data:, and odd schemes.
- * Image src must stay on this site (uploads), not an arbitrary remote URL.
+ * Allow https and same-site relative URLs. Block javascript:, data:, and odd schemes.
+ * Images may be a local /uploads file or an https URL. Plain http images are rejected.
  */
 function isSafeUrl(string $value, bool $image = false): bool {
     $v = html_entity_decode(trim($value), ENT_QUOTES | ENT_HTML5, 'UTF-8');
@@ -391,13 +391,10 @@ function isSafeUrl(string $value, bool $image = false): bool {
         return false;
     }
     if (preg_match('#^[a-z][a-z0-9+.-]*:#i', $v)) {
-        if (!preg_match('#^https?://#i', $v)) {
-            return false;
-        }
         if ($image) {
-            return false;
+            return (bool)preg_match('#^https://[a-z0-9][a-z0-9.-]*#i', $v);
         }
-        return true;
+        return (bool)preg_match('#^https?://#i', $v);
     }
     if (str_starts_with($v, '//')) {
         return false;
@@ -431,7 +428,7 @@ function htmlPurifier(): HTMLPurifier {
     $config->set(
         'HTML.Allowed',
         'p,br,b,strong,i,em,u,s,del,ul,ol,li,a[href|title|target|rel],'
-        . 'img[src|alt|title|width|height],h1,h2,h3,h4,blockquote,pre,code,'
+        . 'img[src|alt|title|width|height|style],h1,h2,h3,h4,blockquote,pre,code,'
         . 'span[style],div,hr,table,thead,tbody,tr,th[colspan|rowspan],td[colspan|rowspan],sub,sup'
     );
     $config->set('CSS.AllowedProperties', [
@@ -441,14 +438,15 @@ function htmlPurifier(): HTMLPurifier {
     $config->set('Attr.AllowedFrameTargets', ['_blank']);
     $config->set('HTML.TargetBlank', true);
     $config->set('HTML.Nofollow', true);
-    $config->set('URI.DisableExternalResources', true);
+    $config->set('URI.DisableExternalResources', false);
     $config->set('URI.AllowedSchemes', ['http' => true, 'https' => true]);
     $purifier = new HTMLPurifier($config);
     return $purifier;
 }
 
 /**
- * Clean editor HTML with HTML Purifier, then keep image src on /uploads only.
+ * Clean editor HTML with HTML Purifier.
+ * Images may be local uploads or https URLs. Anything else is removed.
  */
 function sanitizeHtml(string $html): string {
     if (trim($html) === '') {
@@ -465,10 +463,14 @@ function sanitizeHtml(string $html): string {
     if (!$root) {
         return $clean;
     }
+    $images = [];
     foreach ($root->getElementsByTagName('img') as $img) {
+        $images[] = $img;
+    }
+    foreach ($images as $img) {
         $src = $img->getAttribute('src');
-        if (!isSafeUrl($src, true)) {
-            $img->removeAttribute('src');
+        if (!isSafeUrl($src, true) && $img->parentNode) {
+            $img->parentNode->removeChild($img);
         }
     }
     $out = '';
