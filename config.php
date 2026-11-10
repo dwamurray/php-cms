@@ -434,7 +434,10 @@ function htmlPurifier(): HTMLPurifier {
         . 'img[src|alt|title|width|height],h1,h2,h3,h4,blockquote,pre,code,'
         . 'span[style],div,hr,table,thead,tbody,tr,th[colspan|rowspan],td[colspan|rowspan],sub,sup'
     );
-    $config->set('CSS.AllowedProperties', ['color', 'background-color', 'text-align']);
+    $config->set('CSS.AllowedProperties', [
+        'color', 'background-color', 'text-align',
+        'width', 'max-width', 'height', 'max-height',
+    ]);
     $config->set('Attr.AllowedFrameTargets', ['_blank']);
     $config->set('HTML.TargetBlank', true);
     $config->set('HTML.Nofollow', true);

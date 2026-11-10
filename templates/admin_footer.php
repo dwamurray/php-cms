@@ -6,12 +6,14 @@
     $vendor = BASE_URL . '/static/vendor';
 ?>
 <script src="<?= $vendor ?>/jquery/jquery.min.js"></script>
+<script src="<?= $vendor ?>/jquery-resizable/jquery-resizable.js"></script>
 <script src="<?= $vendor ?>/trumbowyg/trumbowyg.min.js"></script>
 <script src="<?= $vendor ?>/trumbowyg/plugins/upload/trumbowyg.upload.min.js"></script>
 <script src="<?= $vendor ?>/trumbowyg/plugins/colors/trumbowyg.colors.min.js"></script>
 <script src="<?= $vendor ?>/trumbowyg/plugins/table/trumbowyg.table.min.js"></script>
 <script src="<?= $vendor ?>/trumbowyg/plugins/preformatted/trumbowyg.preformatted.min.js"></script>
 <script src="<?= $vendor ?>/trumbowyg/plugins/emoji/trumbowyg.emoji.min.js"></script>
+<script src="<?= $vendor ?>/trumbowyg/plugins/resizimg/trumbowyg.resizimg.js"></script>
 <script>
 (function () {
     var uploadUrl = <?= json_encode(BASE_URL . '/admin/upload.php?_csrf=' . urlencode(csrfToken())) ?>;
@@ -82,6 +84,10 @@
                 rows: 8,
                 columns: 8,
                 styler: 'table'
+            },
+            resizimg: {
+                minSize: 64,
+                step: 16
             }
         }
     });
