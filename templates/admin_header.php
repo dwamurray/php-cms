@@ -42,6 +42,7 @@ $vendor = BASE_URL . '/static/vendor';
             <a href="<?= BASE_URL ?>/admin/posts/index.php" class="<?= str_contains($_SERVER['PHP_SELF'], '/posts/') ? 'active' : '' ?>">Posts</a>
             <a href="<?= BASE_URL ?>/admin/categories.php" class="<?= $current === 'categories.php' ? 'active' : '' ?>">Categories</a>
             <a href="<?= BASE_URL ?>/admin/comments.php" class="<?= $current === 'comments.php' ? 'active' : '' ?>">Comments</a>
+            <a href="<?= BASE_URL ?>/admin/media.php" class="<?= $current === 'media.php' ? 'active' : '' ?>">Media</a>
             <?php if (isAdmin()): ?>
                 <a href="<?= BASE_URL ?>/admin/users.php" class="<?= $current === 'users.php' ? 'active' : '' ?>">Users</a>
                 <a href="<?= BASE_URL ?>/admin/settings.php" class="<?= $current === 'settings.php' ? 'active' : '' ?>">Settings</a>

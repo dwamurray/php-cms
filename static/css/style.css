@@ -425,6 +425,37 @@ table a:hover { text-decoration: underline; }
 
 .badge-info { background: #d1ecf1; color: #0c5460; }
 
+.media-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 16px;
+}
+.media-card {
+    background: var(--white);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-sm);
+    overflow: hidden;
+}
+.media-thumb {
+    display: block;
+    background: var(--light);
+    aspect-ratio: 4 / 3;
+}
+.media-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+.media-meta { padding: 12px 14px 14px; }
+.media-name {
+    display: block;
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 /* Comments */
 .comments-section {
     margin-top: 40px;
