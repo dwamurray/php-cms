@@ -66,6 +66,14 @@ foreach (scandir(UPLOAD_DIR) ?: [] as $name) {
 }
 usort($files, static fn($a, $b) => $b['mtime'] <=> $a['mtime']);
 
+if (isset($_GET['json'])) {
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode([
+        'files' => array_map(static fn($f) => ['name' => $f['name'], 'url' => $f['url']], $files),
+    ], JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
 $usage = [];
 try {
     $posts = $pdo->query("SELECT title, featured_image, content FROM posts")->fetchAll();

@@ -38,6 +38,14 @@
             formatting: {
                 dropdown: ['p', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'code'],
                 ico: 'p'
+            },
+            mediaLibrary: {
+                fn: function () {
+                    openMediaPicker($('#content').data('trumbowyg'));
+                },
+                title: 'Insert an uploaded image',
+                text: 'Library',
+                hasIcon: false
             }
         },
         btns: [
@@ -47,7 +55,7 @@
             ['strong', 'em', 'del'],
             ['superscript', 'subscript'],
             ['link'],
-            ['insertImage', 'upload'],
+            ['insertImage', 'upload', 'mediaLibrary'],
             ['table'],
             // Code sample = <pre> block (preformatted plugin)
             ['preformatted'],
@@ -92,6 +100,67 @@
         }
     });
 
+    var mediaListUrl = <?= json_encode(BASE_URL . '/admin/media.php?json=1') ?>;
+    var mediaPageUrl = <?= json_encode(BASE_URL . '/admin/media.php') ?>;
+
+    function openMediaPicker(tb) {
+        var existing = document.getElementById('media-picker');
+        if (existing) existing.remove();
+
+        var overlay = document.createElement('div');
+        overlay.id = 'media-picker';
+        overlay.className = 'media-picker';
+        overlay.innerHTML = '<div class="media-picker-panel" role="dialog" aria-label="Media library">'
+            + '<div class="media-picker-head"><strong>Media library</strong>'
+            + '<a href="' + mediaPageUrl + '">Manage</a>'
+            + '<button type="button" class="btn btn-outline btn-sm" data-close>Close</button></div>'
+            + '<div class="media-picker-body"><p class="text-muted">Loading…</p></div></div>';
+        document.body.appendChild(overlay);
+
+        function close() { overlay.remove(); }
+        overlay.addEventListener('click', function (e) {
+            if (e.target === overlay || e.target.closest('[data-close]')) close();
+        });
+
+        fetch(mediaListUrl, { credentials: 'same-origin' })
+            .then(function (r) { return r.json(); })
+            .then(function (data) {
+                var body = overlay.querySelector('.media-picker-body');
+                var files = (data && data.files) || [];
+                if (!files.length) {
+                    body.innerHTML = '<p class="text-muted">No images yet. Upload one with the image button, or add files on the Media page.</p>';
+                    return;
+                }
+                body.innerHTML = '';
+                var grid = document.createElement('div');
+                grid.className = 'media-picker-grid';
+                files.forEach(function (file) {
+                    var btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'media-picker-item';
+                    btn.title = file.name;
+                    var img = document.createElement('img');
+                    img.src = file.url;
+                    img.alt = file.name;
+                    btn.appendChild(img);
+                    btn.addEventListener('click', function () {
+                        if (tb) {
+                            tb.execCmd('insertImage', file.url, false, true);
+                            setTimeout(function () {
+                                $(tb.$box).find('img[src="' + file.url + '"]').css('max-width', '100%');
+                            }, 0);
+                        }
+                        close();
+                    });
+                    grid.appendChild(btn);
+                });
+                body.appendChild(grid);
+            })
+            .catch(function () {
+                overlay.querySelector('.media-picker-body').innerHTML = '<p class="text-muted">Could not load the library.</p>';
+            });
+    }
+
     // Featured image preview
     var input = document.getElementById('featured_image_file');
     var preview = document.getElementById('featured_preview');
@@ -127,8 +196,9 @@
 })();
 </script>
 <style>
-.trumbowyg-button-pane .trumbowyg-table-button {
-    min-width: 32px;
+.trumbowyg-button-pane .trumbowyg-mediaLibrary-button {
+    width: auto;
+    padding: 0 8px;
 }
 </style>
 <?php endif; ?>
