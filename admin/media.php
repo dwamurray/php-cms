@@ -7,7 +7,7 @@ ensureSchema();
 $page_title = 'Media';
 
 function mediaFilenameOk(string $name): bool {
-    return (bool)preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.(jpe?g|png|gif|webp|pdf)$/i', $name);
+    return (bool)preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.(jpe?g|png|gif|webp|pdf|docx?|xlsx?)$/i', $name);
 }
 
 function mediaPath(string $name): ?string {
@@ -60,7 +60,12 @@ foreach (scandir(UPLOAD_DIR) ?: [] as $name) {
     $files[] = [
         'name' => $name,
         'url' => UPLOAD_URL . '/' . rawurlencode($name),
-        'type' => preg_match('/\.pdf$/i', $name) ? 'pdf' : 'image',
+        'type' => match (true) {
+            (bool)preg_match('/\.pdf$/i', $name) => 'pdf',
+            (bool)preg_match('/\.docx?$/i', $name) => 'word',
+            (bool)preg_match('/\.xlsx?$/i', $name) => 'excel',
+            default => 'image',
+        },
         'size' => filesize($path) ?: 0,
         'mtime' => filemtime($path) ?: 0,
     ];
@@ -109,16 +114,16 @@ include __DIR__ . '/../templates/admin_header.php';
     <?= csrfField() ?>
     <label for="file">Upload a file</label>
     <div class="filters">
-        <input type="file" id="file" name="file" class="form-control" accept="image/jpeg,image/png,image/gif,image/webp,application/pdf" required>
+        <input type="file" id="file" name="file" class="form-control" accept="image/jpeg,image/png,image/gif,image/webp,application/pdf,.doc,.docx,.xls,.xlsx" required>
         <button type="submit" name="upload" value="1" class="btn btn-primary">Upload</button>
     </div>
-    <p class="field-hint">Images (JPEG, PNG, GIF, WebP, up to <?= (int)(MAX_UPLOAD_SIZE / 1024 / 1024) ?>MB) are re-encoded. PDFs up to <?= (int)(MAX_PDF_SIZE / 1024 / 1024) ?>MB are stored as files.</p>
+    <p class="field-hint">Images up to <?= (int)(MAX_UPLOAD_SIZE / 1024 / 1024) ?>MB are re-encoded. PDF, Word, and Excel files up to <?= (int)(MAX_OFFICE_SIZE / 1024 / 1024) ?>MB are stored as files. Macro-enabled Office files are rejected.</p>
 </form>
 
 <?php if (!$files): ?>
     <div class="empty-state">
         <h3>No uploads yet</h3>
-        <p class="text-muted">Images and PDFs you upload will show up here.</p>
+        <p class="text-muted">Images, PDFs, Word, and Excel files you upload will show up here.</p>
     </div>
 <?php else: ?>
     <div class="media-grid">
@@ -128,8 +133,16 @@ include __DIR__ . '/../templates/admin_header.php';
         ?>
             <article class="media-card">
                 <a href="<?= htmlspecialchars($file['url']) ?>" target="_blank" rel="noopener" class="media-thumb">
-                    <?php if ($file['type'] === 'pdf'): ?>
-                        <span class="media-file-label">PDF</span>
+                    <?php
+                    $fileLabel = match ($file['type']) {
+                        'pdf' => 'PDF',
+                        'word' => 'DOC',
+                        'excel' => 'XLS',
+                        default => '',
+                    };
+                    ?>
+                    <?php if ($fileLabel !== ''): ?>
+                        <span class="media-file-label"><?= $fileLabel ?></span>
                     <?php else: ?>
                         <img src="<?= htmlspecialchars($file['url']) ?>" alt="">
                     <?php endif; ?>

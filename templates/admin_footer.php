@@ -128,7 +128,7 @@
                 var body = overlay.querySelector('.media-picker-body');
                 var files = (data && data.files) || [];
                 if (!files.length) {
-                    body.innerHTML = '<p class="text-muted">Nothing uploaded yet. Add images or PDFs on the Media page.</p>';
+                    body.innerHTML = '<p class="text-muted">Nothing uploaded yet. Add images, PDFs, Word, or Excel files on the Media page.</p>';
                     return;
                 }
                 body.innerHTML = '';
@@ -139,9 +139,10 @@
                     btn.type = 'button';
                     btn.className = 'media-picker-item';
                     btn.title = file.name;
-                    if (file.type === 'pdf') {
+                    var labels = { pdf: ['PDF', 'Download PDF'], word: ['DOC', 'Download Word'], excel: ['XLS', 'Download Excel'] };
+                    if (labels[file.type]) {
                         btn.classList.add('is-pdf');
-                        btn.textContent = 'PDF';
+                        btn.textContent = labels[file.type][0];
                     } else {
                         var img = document.createElement('img');
                         img.src = file.url;
@@ -153,9 +154,9 @@
                             close();
                             return;
                         }
-                        if (file.type === 'pdf') {
+                        if (labels[file.type]) {
                             var safeUrl = String(file.url).replace(/"/g, '');
-                            tb.execCmd('insertHTML', '<a href="' + safeUrl + '">Download PDF</a>');
+                            tb.execCmd('insertHTML', '<a href="' + safeUrl + '">' + labels[file.type][1] + '</a>');
                         } else {
                             tb.execCmd('insertImage', file.url, false, true);
                             setTimeout(function () {

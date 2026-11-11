@@ -106,6 +106,7 @@ define('UPLOAD_DIR', $uploadDir);
 define('UPLOAD_URL', BASE_URL . '/uploads');
 define('MAX_UPLOAD_SIZE', 5 * 1024 * 1024);
 define('MAX_PDF_SIZE', 15 * 1024 * 1024);
+define('MAX_OFFICE_SIZE', 15 * 1024 * 1024);
 define('ALLOWED_IMAGE_TYPES', ['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
 define('ALLOWED_IMAGE_EXTS', ['jpg', 'jpeg', 'png', 'gif', 'webp']);
 
@@ -368,7 +369,79 @@ function handlePdfUpload(array $file, ?string &$error = null): ?string {
 }
 
 /**
- * Image (re-encoded) or PDF. Other types are rejected.
+ * docx/xlsx must be a real Office zip. doc/xls must be an OLE file.
+ * Macro-enabled files (vbaProject.bin) are rejected.
+ */
+function officeKind(string $tmp): ?string {
+    $head = (string)file_get_contents($tmp, false, null, 0, 8);
+    if (str_starts_with($head, "PK\x03\x04")) {
+        if (!class_exists('ZipArchive')) {
+            return null;
+        }
+        $zip = new ZipArchive();
+        if ($zip->open($tmp) !== true) {
+            return null;
+        }
+        $word = $zip->locateName('word/document.xml') !== false;
+        $excel = $zip->locateName('xl/workbook.xml') !== false;
+        $macros = $zip->locateName('word/vbaProject.bin') !== false
+            || $zip->locateName('xl/vbaProject.bin') !== false;
+        $zip->close();
+        if ($macros || ($word && $excel)) {
+            return null;
+        }
+        if ($word) {
+            return 'docx';
+        }
+        if ($excel) {
+            return 'xlsx';
+        }
+        return null;
+    }
+    if (!str_starts_with($head, "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1")) {
+        return null;
+    }
+    $raw = (string)file_get_contents($tmp);
+    $wordName = iconv('UTF-8', 'UTF-16LE', 'WordDocument');
+    $bookName = iconv('UTF-8', 'UTF-16LE', 'Workbook');
+    $oldBook = iconv('UTF-8', 'UTF-16LE', 'Book');
+    $hasWord = $wordName !== false && str_contains($raw, $wordName);
+    $hasBook = ($bookName !== false && str_contains($raw, $bookName))
+        || ($oldBook !== false && str_contains($raw, $oldBook));
+    if ($hasWord && !$hasBook) {
+        return 'doc';
+    }
+    if ($hasBook && !$hasWord) {
+        return 'xls';
+    }
+    return null;
+}
+
+function handleOfficeUpload(array $file, ?string &$error = null): ?string {
+    if (($file['error'] ?? UPLOAD_ERR_OK) !== UPLOAD_ERR_OK) {
+        $error = 'Upload failed (error code ' . ($file['error'] ?? '?') . ').';
+        return null;
+    }
+    if (($file['size'] ?? 0) > MAX_OFFICE_SIZE) {
+        $error = 'Word and Excel files must be under ' . (int)(MAX_OFFICE_SIZE / 1024 / 1024) . 'MB.';
+        return null;
+    }
+    $ext = officeKind($file['tmp_name']);
+    if ($ext === null) {
+        $error = 'That file is not a Word or Excel document. Macro-enabled files are not allowed.';
+        return null;
+    }
+    $name = bin2hex(random_bytes(12)) . '.' . $ext;
+    $dest = UPLOAD_DIR . '/' . $name;
+    if (!move_uploaded_file($file['tmp_name'], $dest)) {
+        $error = 'Could not save the file.';
+        return null;
+    }
+    return UPLOAD_URL . '/' . $name;
+}
+
+/**
+ * Image (re-encoded), PDF, Word, or Excel. Other types are rejected.
  */
 function handleMediaUpload(array $file, ?string &$error = null): ?string {
     if (($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE || !is_file($file['tmp_name'] ?? '')) {
@@ -383,7 +456,10 @@ function handleMediaUpload(array $file, ?string &$error = null): ?string {
     if (in_array($mime, ALLOWED_IMAGE_TYPES, true)) {
         return handleImageUpload($file, $error);
     }
-    $error = 'Only JPEG, PNG, GIF, WebP, and PDF files are allowed.';
+    if (officeKind($file['tmp_name']) !== null) {
+        return handleOfficeUpload($file, $error);
+    }
+    $error = 'Only images, PDF, Word, and Excel files are allowed.';
     return null;
 }
 
