@@ -386,6 +386,12 @@ table a:hover { text-decoration: underline; }
 }
 .post-content h2, .post-content h3 { margin: 1.2em 0 0.5em; }
 .post-content ul, .post-content ol { margin: 0.8em 0 0.8em 1.4em; }
+.post-content ul { list-style-type: disc; }
+.post-content ul ul { list-style-type: circle; }
+.post-content ul ul ul { list-style-type: square; }
+.post-content li::marker { color: var(--text); }
+.trumbowyg-editor.trumbowyg-reset-css ul ul { list-style: circle !important; }
+.trumbowyg-editor.trumbowyg-reset-css ul ul ul { list-style: square !important; }
 .post-content blockquote {
     border-left: 4px solid var(--primary); padding: 8px 16px; margin: 1em 0;
     color: #555; background: var(--light); border-radius: 0 8px 8px 0;

@@ -46,7 +46,9 @@
                 title: 'Insert an uploaded file',
                 text: 'Library',
                 hasIcon: false
-            }
+            },
+            indent: { fn: 'indent', ico: 'indent', title: 'Indent' },
+            outdent: { fn: 'outdent', ico: 'outdent', title: 'Outdent' }
         },
         btns: [
             ['viewHTML'],
@@ -61,7 +63,7 @@
             ['preformatted'],
             ['emoji'],
             ['justifyLeft', 'justifyCenter', 'justifyRight', 'justifyFull'],
-            ['unorderedList', 'orderedList'],
+            ['outdent', 'indent', 'unorderedList', 'orderedList'],
             ['horizontalRule'],
             ['removeformat'],
             ['fullscreen']
