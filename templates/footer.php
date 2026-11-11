@@ -48,6 +48,73 @@ document.addEventListener('submit', function (e) {
         form.submit();
     });
 });
+
+document.addEventListener('submit', function (e) {
+    var form = e.target;
+    if (!form.classList || !form.classList.contains('comment-form')) return;
+    e.preventDefault();
+    var y = window.scrollY;
+    var data = new FormData(form);
+    if (e.submitter && e.submitter.name) data.set(e.submitter.name, e.submitter.value);
+    data.set('add_comment', '1');
+    data.set('ajax', '1');
+    var btn = form.querySelector('[type="submit"]');
+    if (btn) btn.disabled = true;
+
+    function showMsg(kind, text, extra) {
+        form.querySelectorAll('.comment-ajax-msg').forEach(function (n) { n.remove(); });
+        var msg = document.createElement('div');
+        msg.className = 'alert alert-' + kind + ' comment-ajax-msg';
+        msg.textContent = text;
+        form.appendChild(msg);
+        window.scrollTo(window.scrollX, y + (extra || 0));
+    }
+
+    fetch(window.location.pathname + window.location.search, {
+        method: 'POST',
+        body: data,
+        credentials: 'same-origin',
+        headers: { 'X-Requested-With': 'fetch' }
+    }).then(function (r) { return r.json(); }).then(function (res) {
+        if (btn) btn.disabled = false;
+        if (!res || !res.ok) {
+            showMsg('danger', (res && res.errors && res.errors[0]) || 'Could not post that comment.');
+            return;
+        }
+        var ta = form.querySelector('textarea');
+        if (ta) ta.value = '';
+        var added = 0;
+        if (res.html) {
+            var section = form.closest('.comments-section');
+            var list = section && section.querySelector('.comment-list');
+            if (section && !list) {
+                var empty = section.querySelector('p.text-muted');
+                list = document.createElement('ul');
+                list.className = 'comment-list';
+                if (empty) empty.replaceWith(list);
+                else section.insertBefore(list, form.closest('.comment-form-wrap'));
+            }
+            if (list) {
+                var holder = document.createElement('div');
+                holder.innerHTML = res.html;
+                if (holder.firstElementChild) {
+                    var before = list.getBoundingClientRect().bottom;
+                    list.appendChild(holder.firstElementChild);
+                    added = list.getBoundingClientRect().bottom - before;
+                }
+                var count = section.querySelector('h2 .text-muted');
+                if (count) {
+                    var n = parseInt(String(count.textContent).replace(/\D/g, ''), 10) || 0;
+                    count.textContent = '(' + (n + 1) + ')';
+                }
+            }
+        }
+        showMsg(res.approved ? 'success' : 'warning', res.message || 'Comment posted.', added);
+    }).catch(function () {
+        if (btn) btn.disabled = false;
+        showMsg('danger', 'Could not post that comment.');
+    });
+});
 </script>
 
 </body>

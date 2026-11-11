@@ -62,8 +62,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['vote_entity'])) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_comment'])) {
+    $wantsJson = ($_POST['ajax'] ?? '') === '1'
+        || strtolower($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'fetch';
+    $jsonOut = static function (array $payload, int $code = 200): void {
+        http_response_code($code);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode($payload);
+        exit;
+    };
     requireCsrf();
     if (!$currentUser) {
+        if ($wantsJson) {
+            $jsonOut(['ok' => false, 'errors' => ['Please log in to comment.']], 401);
+        }
         setFlash('warning', 'Please log in to comment.');
         header('Location: ' . BASE_URL . '/admin/login.php');
         exit;
@@ -82,6 +93,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_comment'])) {
             $stmt->execute([':slug' => $slug]);
             $postRow = $stmt->fetch();
             if (!$postRow) {
+                if ($wantsJson) {
+                    $jsonOut(['ok' => false, 'errors' => ['Post not found.']], 404);
+                }
                 http_response_code(404);
                 die('Post not found');
             }
@@ -97,10 +111,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_comment'])) {
             $commentId = (int)$pdo->lastInsertId();
             logActivity('comment.created', 'comment', $commentId, 'Commented on "' . $postRow['title'] . '"');
             cacheBustContent();
-            setFlash('success', $approved ? 'Comment posted.' : 'Comment submitted and waiting for approval.');
+            $message = $approved ? 'Comment posted.' : 'Comment submitted and waiting for approval.';
+            if ($wantsJson) {
+                $html = '';
+                if ($approved) {
+                    $username = htmlspecialchars($currentUser['username'], ENT_QUOTES, 'UTF-8');
+                    $when = htmlspecialchars(date('M j, Y H:i'), ENT_QUOTES, 'UTF-8');
+                    $html = '<li class="comment-item" id="comment-' . $commentId . '">'
+                        . '<div class="comment-meta"><strong>' . $username . '</strong>'
+                        . '<span class="text-muted"> · ' . $when . '</span></div>'
+                        . '<div class="comment-body">' . nl2br($bodyClean) . '</div>'
+                        . '<div class="comment-footer">'
+                        . renderVoteWidget('comment', $commentId, 0, 0, true)
+                        . '<form method="post" class="comment-actions" onsubmit="return confirm(\'Delete this comment?\');">'
+                        . csrfField()
+                        . '<input type="hidden" name="comment_id" value="' . $commentId . '">'
+                        . '<button type="submit" name="delete_comment" class="btn btn-outline btn-sm">Delete</button>'
+                        . '</form></div></li>';
+                }
+                $jsonOut([
+                    'ok' => true,
+                    'approved' => (bool)$approved,
+                    'message' => $message,
+                    'html' => $html,
+                ]);
+            }
+            setFlash('success', $message);
             header('Location: ' . BASE_URL . '/post_view.php?slug=' . urlencode($slug) . '#comments');
             exit;
         }
+    }
+    if ($wantsJson && $commentErrors) {
+        $jsonOut(['ok' => false, 'errors' => $commentErrors], 422);
     }
 }
 
