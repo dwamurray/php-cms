@@ -68,6 +68,25 @@ document.addEventListener('submit', function (e) {
         msg.textContent = text;
         form.appendChild(msg);
         window.scrollTo(window.scrollX, y + (extra || 0));
+        if (kind !== 'danger') {
+            window.setTimeout(function () {
+                var h = msg.offsetHeight;
+                msg.style.boxSizing = 'border-box';
+                msg.style.overflow = 'hidden';
+                msg.style.height = h + 'px';
+                msg.style.transition = 'opacity 0.35s ease, height 0.35s ease, margin 0.35s ease, padding 0.35s ease';
+                requestAnimationFrame(function () {
+                    msg.style.opacity = '0';
+                    msg.style.height = '0';
+                    msg.style.marginBottom = '0';
+                    msg.style.paddingTop = '0';
+                    msg.style.paddingBottom = '0';
+                });
+                window.setTimeout(function () {
+                    if (msg.parentNode) msg.remove();
+                }, 400);
+            }, 4000);
+        }
     }
 
     fetch(window.location.pathname + window.location.search, {
