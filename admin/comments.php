@@ -56,8 +56,11 @@ $q = trim($_GET['q'] ?? '');
 $params = [];
 $where = '1=1';
 if ($q !== '') {
-    $where = '(c.body LIKE :q OR u.username LIKE :q OR p.title LIKE :q)';
-    $params[':q'] = '%' . $q . '%';
+    $where = '(c.body LIKE :q_body OR u.username LIKE :q_user OR p.title LIKE :q_title)';
+    $like = '%' . $q . '%';
+    $params[':q_body'] = $like;
+    $params[':q_user'] = $like;
+    $params[':q_title'] = $like;
 }
 if (!isAdmin()) {
     $where .= ' AND p.author_id = :uid';

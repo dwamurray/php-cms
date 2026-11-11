@@ -26,8 +26,10 @@ if (in_array($status, ['draft', 'published', 'archived'], true)) {
 }
 
 if ($q !== '') {
-    $where[] = '(p.title LIKE :q OR p.content LIKE :q)';
-    $params[':q'] = '%' . $q . '%';
+    $where[] = '(p.title LIKE :q_title OR p.content LIKE :q_content)';
+    $like = '%' . $q . '%';
+    $params[':q_title'] = $like;
+    $params[':q_content'] = $like;
 }
 
 $whereSql = implode(' AND ', $where);

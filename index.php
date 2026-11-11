@@ -25,8 +25,11 @@ if ($cached) {
     $params = [];
 
     if ($search !== '') {
-        $where[] = '(p.title LIKE :search OR p.content LIKE :search OR p.excerpt LIKE :search)';
-        $params[':search'] = '%' . $search . '%';
+        $where[] = '(p.title LIKE :search_title OR p.content LIKE :search_content OR p.excerpt LIKE :search_excerpt)';
+        $like = '%' . $search . '%';
+        $params[':search_title'] = $like;
+        $params[':search_content'] = $like;
+        $params[':search_excerpt'] = $like;
     }
     if ($categorySlug !== '') {
         $where[] = 'c.slug = :cat_slug';
