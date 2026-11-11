@@ -115,6 +115,55 @@ document.addEventListener('submit', function (e) {
         showMsg('danger', 'Could not post that comment.');
     });
 });
+
+document.addEventListener('submit', function (e) {
+    var form = e.target;
+    if (!form.classList || !form.classList.contains('comment-actions')) return;
+    if (e.defaultPrevented) return;
+    e.preventDefault();
+    var y = window.scrollY;
+    var data = new FormData(form);
+    if (e.submitter && e.submitter.name) data.set(e.submitter.name, e.submitter.value);
+    data.set('delete_comment', '1');
+    data.set('ajax', '1');
+    var btn = form.querySelector('[type="submit"]');
+    if (btn) btn.disabled = true;
+    fetch(window.location.pathname + window.location.search, {
+        method: 'POST',
+        body: data,
+        credentials: 'same-origin',
+        headers: { 'X-Requested-With': 'fetch' }
+    }).then(function (r) { return r.json(); }).then(function (res) {
+        if (!res || !res.ok) {
+            if (btn) btn.disabled = false;
+            window.alert((res && res.message) || 'Could not delete that comment.');
+            window.scrollTo(window.scrollX, y);
+            return;
+        }
+        var item = form.closest('.comment-item');
+        var section = form.closest('.comments-section');
+        var list = item && item.parentNode;
+        if (item) item.remove();
+        if (list && !list.querySelector('.comment-item')) {
+            var empty = document.createElement('p');
+            empty.className = 'text-muted';
+            empty.textContent = 'No comments yet.';
+            list.replaceWith(empty);
+        }
+        if (section) {
+            var count = section.querySelector('h2 .text-muted');
+            if (count) {
+                var n = parseInt(String(count.textContent).replace(/\D/g, ''), 10) || 0;
+                count.textContent = '(' + Math.max(0, n - 1) + ')';
+            }
+        }
+        window.scrollTo(window.scrollX, y);
+    }).catch(function () {
+        if (btn) btn.disabled = false;
+        window.alert('Could not delete that comment.');
+        window.scrollTo(window.scrollX, y);
+    });
+});
 </script>
 
 </body>

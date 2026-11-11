@@ -147,8 +147,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_comment'])) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_comment'])) {
+    $wantsJson = ($_POST['ajax'] ?? '') === '1'
+        || strtolower($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'fetch';
     requireCsrf();
     $cid = (int)($_POST['comment_id'] ?? 0);
+    $deleted = false;
     if ($currentUser && $cid > 0) {
         $stmt = $pdo->prepare("SELECT id, title FROM posts WHERE slug = :slug AND status = 'published' LIMIT 1");
         $stmt->execute([':slug' => $slug]);
@@ -161,9 +164,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_comment'])) {
                 $pdo->prepare("DELETE FROM comments WHERE id = :id")->execute([':id' => $cid]);
                 logActivity('comment.deleted', 'comment', $cid, 'Deleted comment on "' . $postRow['title'] . '"');
                 cacheBustContent();
-                setFlash('success', 'Comment deleted.');
+                $deleted = true;
             }
         }
+    }
+    if ($wantsJson) {
+        http_response_code($deleted ? 200 : 403);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode([
+            'ok' => $deleted,
+            'id' => $cid,
+            'message' => $deleted ? 'Comment deleted.' : 'You cannot delete this comment.',
+        ]);
+        exit;
+    }
+    if ($deleted) {
+        setFlash('success', 'Comment deleted.');
     }
     header('Location: ' . BASE_URL . '/post_view.php?slug=' . urlencode($slug) . '#comments');
     exit;
@@ -291,7 +307,7 @@ include __DIR__ . '/templates/header.php';
         <?php if ($comments): ?>
             <ul class="comment-list">
                 <?php foreach ($comments as $c): ?>
-                    <li class="comment-item">
+                    <li class="comment-item" id="comment-<?= (int)$c['id'] ?>">
                         <div class="comment-meta">
                             <strong><?= htmlspecialchars($c['username']) ?></strong>
                             <span class="text-muted">· <?= date('M j, Y H:i', strtotime($c['created_at'])) ?></span>
