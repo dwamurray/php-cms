@@ -43,7 +43,7 @@
                 fn: function () {
                     openMediaPicker($('#content').data('trumbowyg'));
                 },
-                title: 'Insert an uploaded image',
+                title: 'Insert an uploaded file',
                 text: 'Library',
                 hasIcon: false
             }
@@ -128,7 +128,7 @@
                 var body = overlay.querySelector('.media-picker-body');
                 var files = (data && data.files) || [];
                 if (!files.length) {
-                    body.innerHTML = '<p class="text-muted">No images yet. Upload one with the image button, or add files on the Media page.</p>';
+                    body.innerHTML = '<p class="text-muted">Nothing uploaded yet. Add images or PDFs on the Media page.</p>';
                     return;
                 }
                 body.innerHTML = '';
@@ -139,12 +139,24 @@
                     btn.type = 'button';
                     btn.className = 'media-picker-item';
                     btn.title = file.name;
-                    var img = document.createElement('img');
-                    img.src = file.url;
-                    img.alt = file.name;
-                    btn.appendChild(img);
+                    if (file.type === 'pdf') {
+                        btn.classList.add('is-pdf');
+                        btn.textContent = 'PDF';
+                    } else {
+                        var img = document.createElement('img');
+                        img.src = file.url;
+                        img.alt = file.name;
+                        btn.appendChild(img);
+                    }
                     btn.addEventListener('click', function () {
-                        if (tb) {
+                        if (!tb) {
+                            close();
+                            return;
+                        }
+                        if (file.type === 'pdf') {
+                            var safeUrl = String(file.url).replace(/"/g, '');
+                            tb.execCmd('insertHTML', '<a href="' + safeUrl + '">Download PDF</a>');
+                        } else {
                             tb.execCmd('insertImage', file.url, false, true);
                             setTimeout(function () {
                                 $(tb.$box).find('img[src="' + file.url + '"]').css('max-width', '100%');

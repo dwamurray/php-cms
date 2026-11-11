@@ -447,6 +447,18 @@ table a:hover { text-decoration: underline; }
     object-fit: cover;
     display: block;
 }
+.media-file-label,
+.media-picker-item.is-pdf {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    color: var(--primary);
+    background: var(--light);
+}
 .media-meta { padding: 12px 14px 14px; }
 .media-name {
     display: block;

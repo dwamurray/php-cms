@@ -105,6 +105,7 @@ if (!is_dir($uploadDir)) {
 define('UPLOAD_DIR', $uploadDir);
 define('UPLOAD_URL', BASE_URL . '/uploads');
 define('MAX_UPLOAD_SIZE', 5 * 1024 * 1024);
+define('MAX_PDF_SIZE', 15 * 1024 * 1024);
 define('ALLOWED_IMAGE_TYPES', ['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
 define('ALLOWED_IMAGE_EXTS', ['jpg', 'jpeg', 'png', 'gif', 'webp']);
 
@@ -329,6 +330,61 @@ function handleImageUpload(array $file, ?string &$error = null): ?string {
     }
 
     return UPLOAD_URL . '/' . $name;
+}
+
+/**
+ * Store a PDF after checking the MIME type and the %PDF- header.
+ */
+function handlePdfUpload(array $file, ?string &$error = null): ?string {
+    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+        return null;
+    }
+    if (($file['error'] ?? UPLOAD_ERR_OK) !== UPLOAD_ERR_OK) {
+        $error = 'Upload failed (error code ' . ($file['error'] ?? '?') . ').';
+        return null;
+    }
+    if (($file['size'] ?? 0) > MAX_PDF_SIZE) {
+        $error = 'PDF must be under ' . (int)(MAX_PDF_SIZE / 1024 / 1024) . 'MB.';
+        return null;
+    }
+    $finfo = new finfo(FILEINFO_MIME_TYPE);
+    $mime = $finfo->file($file['tmp_name']);
+    if ($mime !== 'application/pdf') {
+        $error = 'That file is not a PDF.';
+        return null;
+    }
+    $head = (string)file_get_contents($file['tmp_name'], false, null, 0, 5);
+    if ($head !== '%PDF-') {
+        $error = 'That file is not a PDF.';
+        return null;
+    }
+    $name = bin2hex(random_bytes(12)) . '.pdf';
+    $dest = UPLOAD_DIR . '/' . $name;
+    if (!move_uploaded_file($file['tmp_name'], $dest)) {
+        $error = 'Could not save the PDF.';
+        return null;
+    }
+    return UPLOAD_URL . '/' . $name;
+}
+
+/**
+ * Image (re-encoded) or PDF. Other types are rejected.
+ */
+function handleMediaUpload(array $file, ?string &$error = null): ?string {
+    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE || !is_file($file['tmp_name'] ?? '')) {
+        $error = 'No file uploaded.';
+        return null;
+    }
+    $finfo = new finfo(FILEINFO_MIME_TYPE);
+    $mime = $finfo->file($file['tmp_name']);
+    if ($mime === 'application/pdf') {
+        return handlePdfUpload($file, $error);
+    }
+    if (in_array($mime, ALLOWED_IMAGE_TYPES, true)) {
+        return handleImageUpload($file, $error);
+    }
+    $error = 'Only JPEG, PNG, GIF, WebP, and PDF files are allowed.';
+    return null;
 }
 
 /**
