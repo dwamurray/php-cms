@@ -41,6 +41,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['vote_entity'])) {
             castVote((int)$currentUser['id'], $etype, $eid, $val);
             cacheBustContent();
         }
+        $wantsJson = ($_POST['ajax'] ?? '') === '1'
+            || strtolower($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'fetch';
+        if ($wantsJson) {
+            $summary = $ok
+                ? getVoteSummary($etype, $eid, (int)$currentUser['id'])
+                : ['score' => 0, 'mine' => 0];
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode([
+                'ok' => $ok,
+                'score' => $summary['score'],
+                'mine' => $summary['mine'],
+            ]);
+            exit;
+        }
     }
     $hash = $etype === 'comment' ? '#comments' : '#post-votes';
     header('Location: ' . BASE_URL . '/post_view.php?slug=' . urlencode($slug) . $hash);
