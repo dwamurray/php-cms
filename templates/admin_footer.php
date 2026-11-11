@@ -13,6 +13,7 @@
 <script src="<?= $vendor ?>/trumbowyg/plugins/table/trumbowyg.table.min.js"></script>
 <script src="<?= $vendor ?>/trumbowyg/plugins/preformatted/trumbowyg.preformatted.min.js"></script>
 <script src="<?= $vendor ?>/trumbowyg/plugins/emoji/trumbowyg.emoji.min.js"></script>
+<script src="<?= $vendor ?>/trumbowyg/plugins/fontsize/trumbowyg.fontsize.js"></script>
 <script src="<?= $vendor ?>/trumbowyg/plugins/resizimg/trumbowyg.resizimg.js"></script>
 <script>
 (function () {
@@ -53,7 +54,7 @@
         btns: [
             ['viewHTML'],
             ['undo', 'redo'],
-            ['formatting'],
+            ['formatting', 'fontsize'],
             ['strong', 'em', 'del'],
             ['superscript', 'subscript'],
             ['link'],
@@ -104,6 +105,10 @@
             resizimg: {
                 minSize: 64,
                 step: 16
+            },
+            fontsize: {
+                sizeList: ['x-small', 'small', 'medium', 'large', 'x-large'],
+                allowCustomSize: true
             }
         }
     });

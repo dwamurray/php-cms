@@ -564,7 +564,7 @@ function htmlPurifier(): HTMLPurifier {
         . 'span[style],div,hr,table,thead,tbody,tr,th[colspan|rowspan],td[colspan|rowspan],sub,sup'
     );
     $config->set('CSS.AllowedProperties', [
-        'color', 'background-color', 'text-align',
+        'color', 'background-color', 'text-align', 'font-size',
         'width', 'max-width', 'height', 'max-height',
     ]);
     $config->set('Attr.AllowedFrameTargets', ['_blank']);
