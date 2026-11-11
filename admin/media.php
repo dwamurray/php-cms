@@ -6,6 +6,14 @@ ensureSchema();
 
 $page_title = 'Media';
 
+function mediaSizeLabel(int $bytes): string {
+    if ($bytes < 1024 * 1024) {
+        $kb = $bytes / 1024;
+        return number_format($kb < 10 ? $kb : round($kb), $kb < 10 ? 1 : 0) . ' KB';
+    }
+    return number_format($bytes / 1024 / 1024, 1) . ' MB';
+}
+
 function mediaFilenameOk(string $name): bool {
     return (bool)preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.(jpe?g|png|gif|webp|pdf|docx?|xlsx?)$/i', $name);
 }
@@ -67,6 +75,7 @@ foreach (scandir(UPLOAD_DIR) ?: [] as $name) {
             default => 'image',
         },
         'size' => filesize($path) ?: 0,
+        'size_label' => mediaSizeLabel((int)(filesize($path) ?: 0)),
         'mtime' => filemtime($path) ?: 0,
     ];
 }
@@ -79,6 +88,7 @@ if (isset($_GET['json'])) {
             'name' => $f['name'],
             'url' => $f['url'],
             'type' => $f['type'],
+            'size' => $f['size_label'],
         ], $files),
     ], JSON_UNESCAPED_SLASHES);
     exit;
@@ -150,7 +160,7 @@ include __DIR__ . '/../templates/admin_header.php';
                 <div class="media-meta">
                     <code class="media-name" title="<?= htmlspecialchars($file['name']) ?>"><?= htmlspecialchars($file['name']) ?></code>
                     <p class="text-muted">
-                        <?= number_format($file['size'] / 1024, 0) ?> KB
+                        <?= htmlspecialchars($file['size_label']) ?>
                         · <?= date('M j, Y', $file['mtime']) ?>
                     </p>
                     <?php if ($isLogo): ?>
@@ -162,6 +172,7 @@ include __DIR__ . '/../templates/admin_header.php';
                         <p class="field-hint">Not used in a post.</p>
                     <?php endif; ?>
                     <div class="actions" style="margin-top:8px">
+                        <a class="btn btn-outline btn-sm" href="<?= htmlspecialchars($file['url']) ?>" download>Download</a>
                         <button type="button" class="btn btn-outline btn-sm" data-copy="<?= htmlspecialchars($file['url']) ?>">Copy URL</button>
                         <form method="post" onsubmit="return confirm(<?= htmlspecialchars(json_encode($used || $isLogo ? 'This file is in use. Delete it anyway?' : 'Delete this file?'), ENT_QUOTES) ?>);">
                             <?= csrfField() ?>

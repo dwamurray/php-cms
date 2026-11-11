@@ -36,11 +36,19 @@ if (!$file) {
 }
 
 $error = null;
-$url = handleImageUpload($file, $error);
+$url = handleMediaUpload($file, $error);
 
 if ($url === null) {
     echo json_encode(['success' => false, 'message' => $error ?? 'Upload failed']);
     exit;
 }
 
-echo json_encode(['success' => true, 'file' => $url]);
+$ext = strtolower(pathinfo(parse_url($url, PHP_URL_PATH) ?: '', PATHINFO_EXTENSION));
+$type = match (true) {
+    $ext === 'pdf' => 'pdf',
+    in_array($ext, ['doc', 'docx'], true) => 'word',
+    in_array($ext, ['xls', 'xlsx'], true) => 'excel',
+    default => 'image',
+};
+
+echo json_encode(['success' => true, 'file' => $url, 'type' => $type]);

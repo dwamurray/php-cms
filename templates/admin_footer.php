@@ -74,10 +74,16 @@
                 success: function (data, trumbowyg, $modal) {
                     if (data.success && data.file) {
                         var url = data.file;
-                        trumbowyg.execCmd('insertImage', url, false, true);
-                        setTimeout(function () {
-                            $(trumbowyg.$box).find('img[src="' + url + '"]').css('max-width', '100%');
-                        }, 0);
+                        var labels = { pdf: 'Download PDF', word: 'Download Word', excel: 'Download Excel' };
+                        if (labels[data.type]) {
+                            var safeUrl = String(url).replace(/"/g, '');
+                            trumbowyg.execCmd('insertHTML', '<a href="' + safeUrl + '">' + labels[data.type] + '</a>');
+                        } else {
+                            trumbowyg.execCmd('insertImage', url, false, true);
+                            setTimeout(function () {
+                                $(trumbowyg.$box).find('img[src="' + url + '"]').css('max-width', '100%');
+                            }, 0);
+                        }
                         trumbowyg.closeModal();
                     } else {
                         trumbowyg.addErrorOnModalField(
@@ -138,11 +144,11 @@
                     var btn = document.createElement('button');
                     btn.type = 'button';
                     btn.className = 'media-picker-item';
-                    btn.title = file.name;
+                    btn.title = file.name + (file.size ? ' (' + file.size + ')' : '');
                     var labels = { pdf: ['PDF', 'Download PDF'], word: ['DOC', 'Download Word'], excel: ['XLS', 'Download Excel'] };
                     if (labels[file.type]) {
                         btn.classList.add('is-pdf');
-                        btn.textContent = labels[file.type][0];
+                        btn.textContent = labels[file.type][0] + (file.size ? ' ' + file.size : '');
                     } else {
                         var img = document.createElement('img');
                         img.src = file.url;
