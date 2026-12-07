@@ -120,3 +120,10 @@ php-cms/
 - Stronger HTML sanitization for post content (DOM allowlist).
 - Public homepage/post data cached ~60s in `cache/`; purged on content changes.
 - Change the default admin password immediately. Use a non-root DB user in production.
+
+## License
+
+This project is [MIT](LICENSE).
+
+Bundled libraries keep their own licenses. HTML Purifier is LGPL-2.1 (`vendor/htmlpurifier/LICENSE`). jQuery and Trumbowyg are MIT (`static/vendor/`).
+
