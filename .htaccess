@@ -1,7 +1,7 @@
 RewriteEngine On
 
 # Never serve secrets, dumps, or editor backups
-<FilesMatch "^(config\.local\.php|config\.php\.bkp|.*\.(sql|db|bak|bkp|old|log))$">
+<FilesMatch "^(config\.local\.php|install\.php|config\.php\.bkp|.*\.(sql|db|bak|bkp|old|log))$">
     Require all denied
 </FilesMatch>
 

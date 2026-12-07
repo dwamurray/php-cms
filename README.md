@@ -29,21 +29,15 @@ A lightweight content management system built with plain PHP and MySQL.
 
 ## Setup
 
-1. Create the database and tables:
-
-```bash
-mysql -u root -p < index.sql
-```
-
-Or import `index.sql` via phpMyAdmin.
-
-2. Copy the local config and set your database credentials:
+1. Copy the local config and set your database credentials:
 
 ```bash
 cp config.local.php.example config.local.php
 ```
 
 `config.local.php` is not committed. `config.php` loads it at startup.
+
+2. Open the site. If the database named in `config.local.php` does not exist, or it exists but has no tables, the first request creates it, builds the tables, and adds the default admin user. The MySQL user needs permission to create that database. If it does not, create the empty database yourself and reload, or import `index.sql`.
 
 3. Ensure `uploads/` is writable by the web server:
 

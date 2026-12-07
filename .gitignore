@@ -3,6 +3,7 @@ config.local.php
 
 # Local databases and dumps
 *.sql
+!index.sql
 *.db
 
 # Editor / OS backups

@@ -12,10 +12,23 @@ foreach (['host', 'dbname', 'username', 'password'] as $key) {
         die('config.local.php must return host, dbname, username, and password.');
     }
 }
+if (!preg_match('/^[A-Za-z0-9._-]{1,253}$/', (string)$local['host'])) {
+    die('Invalid database host in config.local.php.');
+}
+if (!preg_match('/^[A-Za-z0-9_]{1,64}$/', (string)$local['dbname'])) {
+    die('Invalid database name in config.local.php.');
+}
 
-try {
-    $pdo = new PDO(
-        'mysql:host=' . $local['host'] . ';dbname=' . $local['dbname'] . ';charset=utf8mb4',
+/**
+ * @param array{host:string,dbname:string,username:string,password:string} $local
+ */
+function cmsPdo(array $local, bool $selectDb): PDO {
+    $dsn = 'mysql:host=' . $local['host'] . ';charset=utf8mb4';
+    if ($selectDb) {
+        $dsn .= ';dbname=' . $local['dbname'];
+    }
+    return new PDO(
+        $dsn,
         (string)$local['username'],
         (string)$local['password'],
         [
@@ -24,9 +37,42 @@ try {
             PDO::ATTR_EMULATE_PREPARES   => false,
         ]
     );
+}
+
+$pdo = null;
+$installReason = null;
+try {
+    $pdo = cmsPdo($local, true);
+    $usersTable = $pdo->query("SHOW TABLES LIKE 'users'")->fetch();
+    if (!$usersTable) {
+        $installReason = 'schema';
+    }
 } catch (PDOException $e) {
-    error_log('Database connection failed: ' . $e->getMessage());
-    die('Database connection failed. Check config.local.php.');
+    $mysqlCode = (int)($e->errorInfo[1] ?? 0);
+    if ($mysqlCode === 1049) {
+        $installReason = 'database';
+        $pdo = null;
+    } else {
+        error_log('Database connection failed: ' . $e->getMessage());
+        die('Database connection failed. Check config.local.php.');
+    }
+}
+
+if ($installReason !== null) {
+    try {
+        if (!defined('CMS_BOOTSTRAP')) {
+            define('CMS_BOOTSTRAP', true);
+        }
+        require_once __DIR__ . '/install.php';
+        $pdo = cmsInstall($local, $pdo);
+    } catch (Throwable $e) {
+        error_log('Database install failed: ' . $e->getMessage());
+        $mysqlCode = $e instanceof PDOException ? (int)($e->errorInfo[1] ?? 0) : 0;
+        if (in_array($mysqlCode, [1044, 1045, 1227], true)) {
+            die('The database is not installed, and this MySQL user is not allowed to create it. Create the database (and grant this user access), then reload.');
+        }
+        die('Could not install the database. Check that MySQL is running and that config.local.php is correct.');
+    }
 }
 
 define('SITE_NAME', 'MyPHP CMS');
@@ -85,6 +131,10 @@ if (session_status() === PHP_SESSION_NONE) {
         'samesite' => 'Lax',
     ]);
     session_start();
+}
+
+if (!empty($GLOBALS['cms_just_installed'])) {
+    setFlash('warning', 'Database installed. Sign in with the default admin account from the README and change that password immediately.');
 }
 
 // Security headers (skip for JSON upload endpoint that sets its own Content-Type early)
