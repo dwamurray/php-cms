@@ -54,7 +54,7 @@ include __DIR__ . '/templates/header.php';
                         By <?= htmlspecialchars($post['author_name'] ?? 'Unknown') ?>
                         · <?= date('M j, Y', strtotime($post['created_at'])) ?>
                     </p>
-                    <p class="excerpt"><?= htmlspecialchars($post['excerpt'] ?: mb_substr(strip_tags($post['content']), 0, 180) . '…') ?></p>
+                    <p class="excerpt"><?= listingExcerpt($post['excerpt'], $post['content'], 180, true) ?></p>
                 </div>
             </article>
         <?php endforeach; ?>

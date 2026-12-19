@@ -96,7 +96,7 @@ include __DIR__ . '/templates/header.php';
 <div class="hero">
     <p style="font-size:13px;opacity:.8;margin-bottom:6px;">Featured</p>
     <h1><?= htmlspecialchars($featured['title']) ?></h1>
-    <p><?= htmlspecialchars($featured['excerpt'] ?: mb_substr(strip_tags($featured['content']), 0, 160) . '…') ?></p>
+    <p><?= listingExcerpt($featured['excerpt'], $featured['content'], 160, true) ?></p>
     <p class="meta" style="color:rgba(255,255,255,.8)">
         By <?= htmlspecialchars($featured['author_name'] ?? 'Unknown') ?>
         · <?= date('M j, Y', strtotime($featured['created_at'])) ?>
@@ -147,7 +147,7 @@ include __DIR__ . '/templates/header.php';
                             <?php endif; ?>
                         </p>
                         <p class="excerpt">
-                            <?= htmlspecialchars($post['excerpt'] ?: mb_substr(strip_tags($post['content']), 0, 200) . (mb_strlen(strip_tags($post['content'])) > 200 ? '…' : '')) ?>
+                            <?= listingExcerpt($post['excerpt'], $post['content'], 200) ?>
                         </p>
                     </div>
                     <div class="card-footer">

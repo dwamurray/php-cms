@@ -808,6 +808,29 @@ function siteLogoHtml(string $extraClass = ''): string {
 }
 
 /**
+ * Plain-text excerpt for listings. Decodes HTML entities left by the editor
+ * (such as >) before escaping, so they are not shown literally.
+ */
+function listingExcerpt(?string $excerpt, string $html, int $limit, bool $ellipsisIfShort = false): string {
+    $text = trim((string)$excerpt);
+    $ellipsis = false;
+    if ($text === '') {
+        $text = trim(strip_tags($html));
+    }
+    $text = html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    if (trim((string)$excerpt) === '') {
+        if (mb_strlen($text) > $limit) {
+            $text = rtrim(mb_substr($text, 0, $limit));
+            $ellipsis = true;
+        } elseif ($ellipsisIfShort && $text !== '') {
+            $ellipsis = true;
+        }
+    }
+    $out = htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    return $ellipsis ? $out . '…' : $out;
+}
+
+/**
  * Vote score for one entity. Returns ['score' => int, 'mine' => 1|-1|0].
  */
 function getVoteSummary(string $entityType, int $entityId, ?int $userId = null): array {
