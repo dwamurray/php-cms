@@ -161,6 +161,7 @@ include __DIR__ . '/../templates/admin_header.php';
                     </td>
                     <td><?= date('M j, Y', strtotime($u['created_at'])) ?></td>
                     <td class="actions">
+                        <a href="<?= BASE_URL ?>/admin/user_edit.php?id=<?= (int)$u['id'] ?>" class="btn btn-outline btn-sm">Edit</a>
                         <?php if ((int)$u['id'] !== (int)$_SESSION['user_id']): ?>
                             <form method="post" style="display:inline">
                                 <?= csrfField() ?>
